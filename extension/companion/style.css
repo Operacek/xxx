@@ -85,6 +85,8 @@ header h1 {
 }
 #session-id { font-size: 12px; font-weight: 500; color: var(--muted); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #session-id:empty { display: none; }
+#session-age { font-size: 12px; color: var(--muted); opacity: .75; white-space: nowrap; cursor: default; }
+#session-age:empty { display: none; }
 
 .hdr-game { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; padding-left: 20px; border-left: 1px solid var(--line); height: 24px; }
 

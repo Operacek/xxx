@@ -341,7 +341,7 @@ function renderState(state) {
   phaseBadge.textContent = phase;
   phaseBadge.className = 'badge ' + (isNight ? 'night' : 'day');
 
-  document.getElementById('session-id').textContent = liveSession() ?? '';
+  renderSessionName();
 
   const stNames = state.storytellerNames ?? [];
   const stEl = document.getElementById('header-storytellers');
@@ -5839,13 +5839,32 @@ function applyConn(data) {
   lastConnTs = Date.now();
   renderConnStatus();
   if (liveSession() !== before) renderLiveSession();
+  else renderSessionName(); // createdAt can arrive after the name
 }
 
 function renderLiveSession() {
-  const el = document.getElementById('session-id');
-  if (el) el.textContent = liveSession() ?? '';
+  renderSessionName();
   renderSessions();
 }
+
+// Header: the session's name and how long ago it was created ("· 2h 14m"),
+// the exact time on hover. Ticked once a minute from the timer below.
+function sessionAgeText(ms) {
+  const min = Math.max(0, Math.floor(ms / 60000));
+  return min >= 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min}m`;
+}
+function renderSessionName() {
+  const el = document.getElementById('session-id');
+  if (!el) return;
+  const name = liveSession() ?? '';
+  const created = name && conn?.sessionId ? conn.createdAt || 0 : 0;
+  el.textContent = name;
+  const age = document.getElementById('session-age');
+  if (!age) return;
+  age.textContent = created ? `· ${sessionAgeText(Date.now() - created)}` : '';
+  age.title = created ? `Session created ${new Date(created).toLocaleString()}` : '';
+}
+setInterval(renderSessionName, 60000);
 
 // The session this tab is actually in. botc.app keeps the last session in
 // localStorage after leaving (state.session), so that alone still names it;

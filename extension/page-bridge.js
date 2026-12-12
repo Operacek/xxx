@@ -804,6 +804,9 @@
       reconnecting: !!s?.isReconnecting,
       ping: typeof s?.ping === 'number' ? s.ping : -1,
       sessionId: s?.sessionId || '',
+      // When the session was created (ms; 0 unknown). botc.app sends it with
+      // the session's meta on join; its session menu shows it as "created X ago".
+      createdAt: s?.sessionId && s?.meta?.createdAt ? new Date(s.meta.createdAt).getTime() || 0 : 0,
       // Whether the WebSocket hook caught any socket. False with a live session
       // means the bridge got here after the app's code had loaded.
       wsHooked: hookedSockets > 0,
@@ -812,6 +815,7 @@
   const postConn = () => post({ type: 'CONN', data: connOf() });
   const CONN_MUTATIONS = new Set([
     'session/toggleConnected', 'session/toggleReconnecting', 'session/setPing', 'session/setSessionId',
+    'session/updateMeta',
   ]);
 
   const waitForStoreSubscribe = () => {
