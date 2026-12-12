@@ -784,6 +784,53 @@
   // ── Watch localStorage ────────────────────────────────────────────────────
 
   let debounceTimer = null;
+  // botc.app's game/endGame action from after its Good / Evil dialogue (which
+  // can't be answered from here), step for step. The bare game/endGame commit
+  // skips the preparation: at night the end doesn't happen, an earlier 'end'
+  // stays in the history (the reveal's Cancel then removes that stale one and
+  // the server answers "history entry not found"), and "is the X" tokens
+  // (Drunk, …) aren't swapped in, so the end entry holds the token role.
+  const endGameAsApp = (store, isEvilWin) => {
+    const { state, getters } = store;
+    const game = state.game;
+    if (!getters['user/isStoryteller'] || state.session?.hook?.name) return;
+    if (!(game.isRunning || game.history.some(h => h.type === 'end'))) return; // isEndable
+    if (state.vote?.nomination) store.commit('vote/nomination', undefined);
+    if (getters['game/isNight']) store.dispatch('game/togglePhase');
+    if (state.session?.timer?.expiration) store.commit('session/setTimer', {});
+    store.commit('chat/togglePrompt', false);
+    const teamAlign = { townsfolk: 'g', outsider: 'g', minion: 'e', demon: 'e' };
+    for (const p of state.players.players) {
+      const token = (p.reminders ?? []).find(({ role, name }) => {
+        const { special, remindersGlobal } = state.roles.get(role) || {};
+        return special?.some(s => s.type === 'reveal' && s.name === 'replace-character') && remindersGlobal?.[0] === name;
+      });
+      if (!token) continue;
+      // botc.app compares the alignment against teamAlign[role object], which
+      // is always undefined, so it always writes the alignment back: same here.
+      const align = p.alignment || teamAlign[p.role?.team];
+      store.commit('players/updatePlayer', { player: p, property: 'role', value: state.roles.get(token.role) });
+      if (align) store.commit('players/updatePlayer', { player: p, property: 'alignment', value: align });
+    }
+    if ([...state.players.players, ...state.players.storytellers].some(x => x.status?.includes('revealed'))) {
+      store.commit('players/removePlayersStatus', 'revealed');
+    }
+    if (!game.isRunning && game.history.some(h => h.type === 'end')) store.commit('game/toggleRunning', true);
+    game.history.filter(h => h.type === 'end').forEach(h => store.commit('game/removeHistory', h));
+    if (state.session?.sessionId) {
+      store.commit('game/endGame', isEvilWin);
+    } else {
+      store.dispatch('game/addHistory', {
+        time: Date.now(), type: 'end',
+        data: {
+          players: state.players.players.map(({ status, role, alignment }) => ({ role: role || undefined, status, alignment: alignment || undefined })),
+          npcs: (state.players.npcs ?? []).map(({ id }) => id),
+          isEvilWin,
+        },
+      });
+    }
+  };
+
   const debouncedSend = () => {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(sendState, 150);
@@ -970,7 +1017,7 @@
     if (event.data?.type === 'END_GAME') {
       try {
         const store = getStore();
-        if (store) store.commit('game/endGame', event.data.isEvilWin);
+        if (store) endGameAsApp(store, !!event.data.isEvilWin);
       } catch { /* page not ready or store unavailable */ }
     }
     if (event.data?.type === 'GONG') {
