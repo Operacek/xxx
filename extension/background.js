@@ -554,7 +554,22 @@ function phaseLabel(phase) {
   return isNight ? `Night ${round}` : `Day ${round}`;
 }
 
-function eventsFromHistory(history, nameMap, processedIds) {
+// Who a death/revive/vote history entry is about. botc.app writes the
+// player's id, or for a seat nobody holds its 1-based seat number — resolve
+// that to the seat so it gets the seat's name ("Seat 2") and the same dedup
+// key as diffDeaths.
+function historySubject(data, players, nameMap) {
+  const raw = data?.id ?? data;
+  if (typeof raw === 'number') {
+    const p = players?.[raw - 1];
+    return { key: deathKey(p?.id, raw - 1), playerId: p?.id ?? null, name: p?.name ?? `Seat ${raw}` };
+  }
+  const pid = String(raw);
+  return { key: pid, playerId: pid, name: nameMap[pid] ?? null };
+}
+const deathKey = (id, seat) => (id ? String(id) : `seat-${seat + 1}`);
+
+function eventsFromHistory(history, nameMap, processedIds, players) {
   const events = [];
   for (const entry of history) {
     if (processedIds.has(entry.id)) continue;
@@ -564,21 +579,21 @@ function eventsFromHistory(history, nameMap, processedIds) {
     } else if (entry.type === 'phase') {
       events.push({ ts: entry.time, type: 'phase', label: phaseLabel(entry.data) });
     } else if (entry.type === 'death') {
-      const pid = String(entry.data?.id ?? entry.data);
+      const { key, playerId, name } = historySubject(entry.data, players, nameMap);
       // dom-death marker is shared with diffDeaths: whichever source records a
       // death first wins, the other is skipped
-      const domKey = `dom-death-${pid}`;
+      const domKey = `dom-death-${key}`;
       if (!processedIds.has(domKey)) {
         processedIds.add(domKey);
-        events.push({ ts: entry.time, type: 'death', playerId: pid, name: nameMap[pid] ?? null });
+        events.push({ ts: entry.time, type: 'death', playerId, name });
       }
     } else if (entry.type === 'revive') {
-      const pid = String(entry.data?.id ?? entry.data);
-      processedIds.delete(`dom-death-${pid}`);
-      events.push({ ts: entry.time, type: 'revive', playerId: pid, name: nameMap[pid] ?? null });
+      const { key, playerId, name } = historySubject(entry.data, players, nameMap);
+      processedIds.delete(`dom-death-${key}`);
+      events.push({ ts: entry.time, type: 'revive', playerId, name });
     } else if (entry.type === 'vote') {
-      const pid = String(entry.data?.id ?? entry.data);
-      events.push({ ts: entry.time, type: 'ghostvote', playerId: pid, name: nameMap[pid] ?? null });
+      const { playerId, name } = historySubject(entry.data, players, nameMap);
+      events.push({ ts: entry.time, type: 'ghostvote', playerId, name });
     } else if (entry.type === 'end') {
       const isEvilWin = entry.data?.isEvilWin;
       events.push({ ts: entry.time, type: 'end', label: isEvilWin ? 'Evil wins' : 'Good wins', isEvilWin, entryId: entry.id });
@@ -595,9 +610,9 @@ function diffDeaths(prevPlayers, nextPlayers, processedIds, nameMap) {
   if (!prevPlayers || !nextPlayers) return events;
   for (const np of nextPlayers) {
     if (!np.isDead) continue;
-    const pp = prevPlayers.find(p => p.id === np.id);
+    const pp = np.id ? prevPlayers.find(p => p.id === np.id) : prevPlayers.find(p => !p.id && p.seat === np.seat);
     if (pp && !pp.isDead) {
-      const key = `dom-death-${np.id}`;
+      const key = `dom-death-${deathKey(np.id, np.seat)}`;
       if (!processedIds.has(key)) {
         processedIds.add(key);
         events.push({ ts: Date.now(), type: 'death', playerId: np.id, name: np.name ?? nameMap[np.id] ?? null });
@@ -691,7 +706,7 @@ async function handleStatePayload(payload) {
     await store.set({ currentGameId: startEntry.id, nominations: [], pendingNomination: null, chatSessions: [], cellTokens: {}, materializedStatus: [], playerMeta: {}, textMessages: [], channelPresence: {} });
   }
 
-  const historyEvents = eventsFromHistory(history, nameMap, processedIds);
+  const historyEvents = eventsFromHistory(history, nameMap, processedIds, payload.data.players);
   const domEvents = diffDeaths(latestState?.players, payload.data.players, processedIds, nameMap);
   const newEvents = [...historyEvents, ...domEvents];
 
