@@ -4141,6 +4141,7 @@ tr:hover .pin-hl-btn, .pin-hl-btn:focus-visible { opacity: 0.55; }
 
 /* ── Notes toolbar: toggles read as on/off, "clear" kept apart ── */
 #notes-section h2 .toggle-btn { display: inline-flex; align-items: center; gap: 6px; }
+#notes-section h2 .toggle-btn[hidden] { display: none; }
 #toggle-merge::before, #toggle-status-hl::before {
   content: '';
   width: 6px; height: 6px;
@@ -4375,3 +4376,90 @@ tr:hover .pin-hl-btn, .pin-hl-btn:focus-visible { opacity: 0.55; }
 .cp-hand small { color: var(--muted); font-size: 11px; }
 .cp-hand.is-first { color: var(--accent-text); font-weight: 600; }
 .cp-hand.is-first b { color: var(--accent-text); }
+
+/* ── Grimoire reveal (storyteller, after Good / Evil wins) ──
+   Takes the ST tools' place: the current seat's card on the left, the
+   queue on the right. */
+#reveal-panel { padding: 20px 24px 24px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 16px; }
+#reveal-panel[hidden] { display: none; }
+.rv-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.rv-progress { font-size: 13px; color: var(--muted); }
+.rv-order { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.rv-order select { height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 12px; }
+.rv-body { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 760px) minmax(200px, 300px); gap: 24px; align-items: start; }
+@media (max-width: 1300px) { .rv-body { grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); } .rv-times { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .rv-body { grid-template-columns: minmax(0, 1fr); } }
+
+/* Game length and each phase's, with a bar against the longest phase. */
+.rv-times { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rv-total { font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; color: var(--text); }
+.rv-phases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.rv-phases li { display: grid; grid-template-columns: 42px minmax(0, 1fr) 56px; align-items: center; gap: 10px; font-size: 12px; }
+.rv-ph-name { font-weight: 600; color: var(--text); }
+.rv-phases li.night .rv-ph-name { color: var(--night); }
+.rv-ph-bar { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.rv-ph-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--muted); }
+.rv-phases li.night .rv-ph-bar > span { background: var(--night-dot); }
+.rv-ph-dur { text-align: right; color: var(--text2); font-variant-numeric: tabular-nums; }
+
+.rv-card { display: flex; flex-direction: column; gap: 12px; min-height: 260px; padding: 18px; border-radius: 12px; border: 1px solid var(--accent); background: var(--surface); }
+.rv-who { display: flex; align-items: center; gap: 14px; }
+.mh-tok.rv-tok { width: 56px; height: 56px; }
+.rv-name { font-family: var(--font-display); font-size: 28px; font-weight: 700; line-height: 1.1; }
+.rv-role { font-size: 14px; font-weight: 600; }
+.rv-fate { font-size: 13px; color: var(--text2); line-height: 1.45; }
+.rv-result.evil { color: var(--evil); }
+.rv-result.good { color: var(--good); }
+.rv-lines { display: flex; flex-direction: column; gap: 6px; }
+.rv-line { display: flex; align-items: flex-start; gap: 10px; }
+.rv-ph { width: 40px; flex-shrink: 0; white-space: nowrap; padding-top: 3px; font-size: 12px; font-weight: 600; color: var(--text); }
+.rv-ph.notes-night { color: var(--night); }
+.rv-line .cell-chips { pointer-events: none; }
+.rv-done { min-height: 0; }
+
+.rv-queue-wrap { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
+.rv-queue { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.rv-item { display: grid; grid-template-columns: 22px minmax(80px, 1fr) minmax(80px, 1fr) minmax(70px, 0.8fr) 96px; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 8px; border: 1px solid transparent; background: var(--sunken); cursor: pointer; font-size: 13px; }
+.rv-item:hover { border-color: var(--border); }
+.rv-item.current { border-color: var(--accent); background: var(--accent-soft); }
+.rv-item.revealed { opacity: 0.55; cursor: default; }
+.rv-item.rv-item-result { grid-template-columns: 1fr 96px; margin: 6px 0; background: none; border: 1px dashed var(--border); }
+.rv-item-result .rv-result { font-family: var(--font-display); font-size: 17px; font-weight: 700; text-align: center; padding-left: 96px; }
+.rv-item-result .rv-result { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.rv-switch { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.rv-switch:hover { background: var(--surface-2); color: var(--text); }
+.rv-item.rv-item-result.current { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
+.rv-n { font-size: 12px; color: var(--muted); }
+.rv-item-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-item-role, .rv-item-fate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-item-fate { font-size: 12px; color: var(--muted); }
+.rv-item .btn { justify-self: end; }
+.rv-ok { justify-self: end; font-size: 12px; color: var(--yes); }
+
+/* Storyteller notes lock: Role / Align are the grimoire; while locked a click
+   there only flashes the lock. */
+#notes-section h2 .grim-lock-btn { padding: 4px 7px; }
+#notes-section.grim-locked :is(.notes-meta-role, .notes-meta-align) { cursor: not-allowed; }
+.lock-flash { animation: lock-flash 0.6s ease-out 2; }
+@keyframes lock-flash {
+  0%   { box-shadow: 0 0 0 2px var(--accent); background-color: var(--accent-soft); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+
+/* Done card: the winner over a glow in their colour, the demon's bluffs,
+   then the actions. */
+.rv-done { align-items: center; gap: 20px; padding: 28px 22px 22px; text-align: center; }
+.rv-done-good { border-color: rgba(95,143,234,0.55); background: radial-gradient(120% 70% at 50% 0%, rgba(95,143,234,0.16), transparent 70%), var(--surface); }
+.rv-done-evil { border-color: rgba(255,107,97,0.55); background: radial-gradient(120% 70% at 50% 0%, rgba(255,107,97,0.16), transparent 70%), var(--surface); }
+.rv-done .rv-result { font-size: 40px; letter-spacing: 0.01em; }
+.rv-done-good .rv-result { text-shadow: 0 0 24px rgba(95,143,234,0.45); }
+.rv-done-evil .rv-result { text-shadow: 0 0 24px rgba(255,107,97,0.45); }
+.rv-label { display: block; margin-bottom: 6px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.rv-bluffs-wrap { width: 100%; }
+.rv-done .rv-label { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.rv-done .rv-label::before, .rv-done .rv-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.rv-bluffs { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+.rv-bluff { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 84px; font-size: 12px; color: var(--text2); }
+.rv-bluff .mh-tok { width: 60px; height: 60px; }
+.rv-actions { display: grid; grid-template-columns: 2fr 1fr; align-items: stretch; gap: 8px; width: 100%; }
+.rv-actions .btn { height: 44px; font-size: 14px; }

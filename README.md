@@ -12,7 +12,7 @@ The header shows the session, phase, player and alive counts, script, storytelle
 
 ### For everyone
 
-- **Notes grid** — a cell per player per phase for role chips: ability inputs, tags and claims. Notes about a role whose player you don't know yet go in a role-notes table and move over once you assign it. Deaths, executions and revivals are added automatically; a death the storyteller undoes within a minute, in the same phase, counts as a misclick and is left out everywhere. Click a player for their full history.
+- **Notes grid** — a cell per player per phase for role chips: ability inputs, tags and claims. Notes about a role whose player you don't know yet go in a role-notes table and move over once you assign it. Deaths, executions and revivals are added automatically; a death the storyteller undoes within a minute, in the same phase, counts as a misclick and is left out everywhere. Click a player for their full history. Storytellers see it too, under their tools, filled in by the night steps they run; there its Role and Align are the grimoire itself, and changing them changes the game. They are locked by default so a stray click changes nothing; unlock them in the Notes header.
 - **Nominations** — who nominated whom, the votes and the voters, tracked live.
 - **Conversations** and **Messages** — channel visits and direct messages, filterable by player.
 - **Interactions** — pick two characters to see how they interact: official jinxes, how-to-run notes and rulings from the official wiki and community archives, each with its source. Pick one to list everything recorded for it.
@@ -28,6 +28,7 @@ The header shows the session, phase, player and alive counts, script, storytelle
 - **Raised hands** — when players raise their hands outside a nomination, each raised seat shows the order it went up in, and the middle of the circle lists them with how long after the first each one came, so you can see who was first.
 - **Shut up and listen** — an empty seat that nominates itself under nominee focus, so only the storyteller has the floor. Click again to undo.
 - **Vote clock** — nomination type, votes needed and speed, then run the count. Clock tools let you step, point or pattern the hand. Secret votes and the Big Wig's attorney appear when those characters are in play.
+- **Grimoire reveal** — after Good wins / Evil wins the tools make way for the reveal: each player's notes row, revealed in any order (suggested: by death, seat order, evil last or result first), the game length per phase and the demon's bluffs. The result can be switched mid-reveal; Screenshot and Close at the end.
 - **Phase and timer** — next phase, gong, voice, a countdown timer with presets, and Good wins / Evil wins.
 - **Night order** — at night it replaces the timer: tonight's wake order as steps, one per role holder, driven by `data/nightActions.js`. Steps prompt the player, read their reply, suggest answers for info roles, and sync with grimoire reminder tokens both ways. They warn when info must or may be false (droisoned holders, Vortox, a Recluse or Spy involved) and flag invalid picks. Nothing is sent or placed without a click.
 - **Script library** — load script JSONs from a folder or file, search, filter, sort by estimated difficulty, and load one into the game.

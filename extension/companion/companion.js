@@ -25,6 +25,7 @@ let showNightChats = false;
 let readableMessagesOnly = false;
 let highlightStatus = true; // notes grid: tint cells where someone died / was executed / revived
 let mergePhases = true; // notes grid: one column per round (Night N + Day N) instead of per phase
+let stGridLocked = true; // storyteller notes grid: Role / Align can't change the game until unlocked
 let openPlayerTimelineName = null;
 let cellTokens = {};
 let playerActionMode = null; // null | 'nominate' | 'swap' | 'mark' | 'point' | 'attorney'
@@ -97,6 +98,9 @@ const ICON_SVG = {
   users: _svg(13, '<circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.2A6.5 6.5 0 0 1 21.5 20"></path>'),
   heart: _svg(13, '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"></path>'),
   scroll: _svg(13, '<path d="M4 4h12a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"></path><path d="M8 9h7M8 13h7"></path>'),
+  swapResult: _svg(13, '<path d="M7 4 3 8l4 4"></path><path d="M3 8h14"></path><path d="m17 20 4-4-4-4"></path><path d="M21 16H7"></path>'),
+  lock: _svg(13, '<rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path>'),
+  unlock: _svg(13, '<rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 7.8-1.2"></path>'),
   camera: _svg(13, '<path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle>'),
   cameraOff: _svg(13, '<path d="M3 3l18 18M9.5 5H15l2 3h3v9.5M17.5 19H4V8h3"></path><path d="M9.9 10.9a3.5 3.5 0 0 0 4.9 4.9"></path>'),
   logMail: _svg(12, '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path>'),
@@ -434,24 +438,9 @@ function duration(ms) {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-function renderTimeline() {
-  const list = document.getElementById('timeline-log');
-  const savedTop = list.scrollTop;
-  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-
-  // Save collapse/reveal state keyed by block label
-  const collapsedBlocks = new Set();
-  const revealedBlocks = new Set();
-  list.querySelectorAll('.tl-block').forEach(el => {
-    const label = el.querySelector('.tl-block-label')?.textContent;
-    if (label && el.classList.contains('collapsed')) collapsedBlocks.add(label);
-    if (el.querySelector('.tl-game-end.revealed')) revealedBlocks.add(label);
-  });
-
-  list.innerHTML = '';
-
-  // Group events into phase blocks
-  // Each block: { label, start, end (null if ongoing), deaths[] }
+// The timeline grouped into phase blocks, each { label, start, end (null if
+// ongoing), deaths[], end_event? }; a 'Game started' block opens each game.
+function timelineBlocks() {
   const blocks = [];
   let current = null;
 
@@ -472,6 +461,27 @@ function renderTimeline() {
       current.end_event = ev;
     }
   }
+
+  return blocks;
+}
+
+function renderTimeline() {
+  const list = document.getElementById('timeline-log');
+  const savedTop = list.scrollTop;
+  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+
+  // Save collapse/reveal state keyed by block label
+  const collapsedBlocks = new Set();
+  const revealedBlocks = new Set();
+  list.querySelectorAll('.tl-block').forEach(el => {
+    const label = el.querySelector('.tl-block-label')?.textContent;
+    if (label && el.classList.contains('collapsed')) collapsedBlocks.add(label);
+    if (el.querySelector('.tl-game-end.revealed')) revealedBlocks.add(label);
+  });
+
+  list.innerHTML = '';
+
+  const blocks = timelineBlocks();
 
   for (const block of blocks) {
     const isOngoing = block.end === null;
@@ -1358,7 +1368,7 @@ function openAssignNoteRowPicker(owner, anchorEl) {
   const roleId = rowRoleId(owner);
   const players = (currentState?.players ?? []).map(p => {
     const name = notesNameOf(p);
-    const meta = playerMeta[name] ?? {};
+    const meta = notesMeta(name);
     return { label: name, sub: meta.roleName ?? '', value: name, match: !!roleId && meta.roleId === roleId };
   });
   players.sort((a, b) => b.match - a.match); // whoever already carries this role comes first
@@ -1668,8 +1678,14 @@ function setChip(player, phase, chip, idx) {
   refreshCellChips(player, phase);
 }
 
+// Every notes change goes through here, so the reveal card (which shows the
+// row's chips) follows right away; one render per burst of changes.
+let revealRefreshQueued = false;
 function saveTokens(player, phase) {
   sendBg({ type: 'SAVE_TOKENS', player, phase, tokens: cellTokens[`${player}|${phase}`] ?? [] });
+  if (revealRefreshQueued) return;
+  revealRefreshQueued = true;
+  queueMicrotask(() => { revealRefreshQueued = false; renderReveal(); });
 }
 
 // Removes one chip. An ongoing ("from now on") droison spans later phases, so
@@ -2392,19 +2408,41 @@ function savePlayerMeta(name) {
   renderPlayers(); renderNightOrder(); // role assignments feed both role views
 }
 
+// In the storyteller view the grid's Role and Align are the grimoire itself:
+// read from the seat, and set on the seat in botc.app when edited. A player's
+// grid keeps its own notes (playerMeta), which the grimoire only seeds.
+function stGridMeta(name) {
+  if (viewRole !== 'storyteller') return null;
+  const p = (currentState?.players ?? []).find(pl => notesNameOf(pl) === name);
+  if (!p) return null;
+  const role = p.roleId ? ((currentState.roles ?? []).find(r => r.id === p.roleId) ?? _roles().find(r => r.id === _normalizeId(p.roleId))) : null;
+  const ge = impliedAlignmentGE(p);
+  return {
+    seat: p.seat,
+    roleId: p.roleId || '',
+    roleName: p.roleId ? (p.roleName || role?.name || p.roleId) : '',
+    roleTeam: p.team || role?.team || '',
+    roleIconUrl: role ? _iconUrl(role) : null,
+    alignment: ge === 'e' ? 'evil' : ge === 'g' ? 'good' : '',
+  };
+}
+const notesMeta = (name) => stGridMeta(name) ?? playerMeta[name] ?? {};
+
 function metaNameColor(name) {
-  const a = metaAlignment(playerMeta[name]);
+  const a = metaAlignment(notesMeta(name));
   return a === 'evil' ? 'var(--demon)' : a === 'good' ? 'var(--townsfolk)' : '';
 }
 
 function metaRowTint(name) {
-  const a = metaAlignment(playerMeta[name]);
+  const a = metaAlignment(notesMeta(name));
   return a === 'evil' ? 'rgba(220,50,50,0.06)' : a === 'good' ? 'rgba(99,179,237,0.06)' : '';
 }
 
 // ── Player meta role picker — sets the Notes meta role, not the game's ──
 
 function openRolePopover(name, anchorEl) {
+  const st = stGridMeta(name);
+  if (st) { if (!grimLockBlocks()) openGameRolePopover(st.seat, anchorEl); return; }
   const setMetaRole = (role) => {
     playerMeta[name] = { ...(playerMeta[name] ?? {}), roleId: role?.id ?? '', roleName: role?.name ?? '', roleTeam: role?.team ?? '', roleIconUrl: role ? _iconUrl(role) : null, roleAuto: false };
     savePlayerMeta(name);
@@ -2457,6 +2495,17 @@ function openGameRolePopover(seat, anchorEl) {
 }
 
 function toggleAlignment(name) {
+  const st = stGridMeta(name);
+  if (st) {
+    if (grimLockBlocks()) return;
+    // As the player circle's alignment button: travellers can be unset, every
+    // other team is always one or the other.
+    const p = currentState.players.find(pl => pl.seat === st.seat);
+    const cur = impliedAlignmentGE(p ?? {});
+    const value = p?.team === 'traveller' ? (cur === null ? 'g' : cur === 'g' ? 'e' : null) : (cur === 'g' ? 'e' : 'g');
+    sendBg({ type: 'SET_PLAYER_PROPERTY', seat: st.seat, property: 'alignment', value });
+    return;
+  }
   const cycle = { '': 'good', 'good': 'evil', 'evil': '' };
   const cur = playerMeta[name]?.alignment ?? '';
   playerMeta[name] = { ...(playerMeta[name] ?? {}), alignment: cycle[cur], alignAuto: false };
@@ -2485,7 +2534,7 @@ function refreshMetaCells(name, { recolorPage = false } = {}) {
   nameCell.style.color = color;
   nameCell.style.backgroundImage = tint ? `linear-gradient(${tint},${tint})` : '';
   if (row) row.style.background = tint;
-  const meta = playerMeta[name] ?? {};
+  const meta = notesMeta(name);
   if (roleCell) roleCell.innerHTML = metaRoleChipHtml(meta);
   if (alignCell) alignCell.innerHTML = metaAlignBadgeHtml(meta);
 }
@@ -2582,7 +2631,7 @@ function renderNotesGrid() {
   // Meta role & alignment are in the key: swapping one role for another of the
   // same team in the app changes nothing else here.
   const key = JSON.stringify([players.map(p => {
-    const m = playerMeta[notesNameOf(p)] ?? {};
+    const m = notesMeta(notesNameOf(p));
     return [p.name, p.team, p.isDead, m.roleId, m.alignment];
   }), phases, mergePhases, extraRows, amIStoryteller()]);
   if (key === lastNotesKey) return;
@@ -2634,7 +2683,7 @@ function renderNotesGrid() {
     const name = notesNameOf(player);
     const isTraveller = player.team === 'traveller';
 
-    const meta = playerMeta[name] ?? {};
+    const meta = notesMeta(name);
     const color = metaNameColor(name);
     const tint = metaRowTint(name);
     const dead = player.isDead ? ' dead' : '';
@@ -2668,7 +2717,9 @@ function renderNotesGrid() {
   html += '</tbody>';
   table.innerHTML = html;
   initNotesTableEvents(table);
-  if (!measuring) renderRoleNotesTable(cols, w, extraRows);
+  // Notes about a role whose player you don't know: a player's thing; the
+  // storyteller knows who holds what.
+  if (!measuring) renderRoleNotesTable(cols, w, viewRole === 'storyteller' ? [] : extraRows);
 
   if (measuring) {
     // Hidden (e.g. ST view on load) → everything measures 0. Wait until the
@@ -3836,6 +3887,213 @@ function matchRingHtml(m, { size, radius, seat, inner }) {
   }).join('');
   return `<div class="mh-ring" style="width:${size}px;height:${size}px">${seats}<div class="mh-ring-center">${inner}</div></div>`;
 }
+
+// ── Grimoire reveal ──
+// After Good wins / Evil wins botc.app is in its reveal stage: the storyteller
+// reveals seats one by one (players then see that seat's true role), and the
+// result on its own. In the storyteller view this panel takes the ST tools'
+// place for that stage: a card with the current seat's game from the notes
+// grid, and the queue. The suggested order only decides which seat the card
+// offers next; every seat can be revealed at any time. Once everyone and the
+// result are revealed: the screenshot popup, and Close (ends the game).
+const REVEAL_ORDER_KEY = 'botc.revealOrder';
+const REVEAL_ORDERS = { death: 'In order of death', seat: 'Seat order', evil: 'Evil last', result: 'Result first' };
+let revealOrder = 'death';
+try { revealOrder = REVEAL_ORDERS[localStorage.getItem(REVEAL_ORDER_KEY)] ? localStorage.getItem(REVEAL_ORDER_KEY) : 'death'; } catch { /* ignore */ }
+let revealPick = null;      // queue key ('3' for seat 3, 'result') picked by hand as the current one
+let revealHtml = '';
+const REVEAL_RESULT = 'result';
+
+function revealActive() {
+  return viewRole === 'storyteller' && amIStoryteller() && !!currentState?.revealing && !!matchEntries().end;
+}
+
+const shortPhase = (label) => (label ?? '').replace(/^Night (\d+).*/, 'N$1').replace(/^Day (\d+).*/, 'D$1');
+
+// The seats with their true roles (botc.app's end entry), whether each is
+// revealed, and how each one's game ended; the queue in the suggested order.
+function revealData() {
+  const m = matchSummary();
+  if (!m) return null;
+  const live = currentState.players ?? [];
+  const fate = new Map(); // name → last death, unless revived after it
+  for (const ev of m.events) {
+    if (ev.kind === 'Revived') fate.delete(ev.name);
+    else fate.set(ev.name, ev);
+  }
+  const seats = m.players.map((p, i) => {
+    const f = fate.get(p.name);
+    return {
+      key: String(i), seat: i, player: p, live: live[i],
+      name: p.name ?? `Seat ${i + 1}`,
+      revealed: !!live[i]?.status?.includes('revealed'),
+      deathTs: f?.ts ?? null,
+      fate: f ? `${f.kind} ${shortPhase(f.phase)}`.trim() : 'Survived',
+    };
+  });
+  const result = { key: REVEAL_RESULT, result: true, revealed: !!currentState.resultRevealed, isEvilWin: m.isEvilWin };
+  const byDeath = [...seats].sort((a, b) => (a.deathTs ?? Infinity) - (b.deathTs ?? Infinity) || a.seat - b.seat);
+  const evilRank = (s) => s.player.alignment !== 'evil' ? 0 : s.player.team === 'demon' ? 2 : 1;
+  const evilLast = [...byDeath].sort((a, b) => evilRank(a) - evilRank(b));
+  const queue = revealOrder === 'evil' ? [...evilLast, result]
+    : revealOrder === 'result' ? [result, ...evilLast.filter(s => evilRank(s)), ...evilLast.filter(s => !evilRank(s))]
+    : revealOrder === 'seat' ? [...seats, result]
+    : [...byDeath, result];
+  const current = queue.find(q => q.key === revealPick && !q.revealed) ?? queue.find(q => !q.revealed) ?? null;
+  return { m, seats, result, queue, current };
+}
+
+function revealSeatCardHtml(s) {
+  const p = s.player;
+  const name = s.live ? notesNameOf(s.live) : s.name;
+  const lines = getNotesColumns().map(col => {
+    const chips = cellChipsHtml(name, col.phases);
+    return chips ? `<div class="rv-line"><span class="rv-ph ${col.cls}">${esc(shortPhase(col.label) || col.label)}</span><div class="cell-chips">${chips}</div></div>` : '';
+  }).join('');
+  return `<div class="rv-card">
+    <div class="rv-who">${matchTokenHtml({ ...p, dead: false }, { cls: 'rv-tok' })}<div>
+      <div class="rv-name">${esc(dn(s.name))}</div>
+      <div class="rv-role role-name ${esc(p.team ?? '')}">${esc(p.roleName ?? 'No role')}${p.alignment ? ` · ${p.alignment === 'evil' ? 'Evil' : 'Good'}` : ''}</div>
+      <div class="rv-fate">${esc(s.fate)}</div>
+    </div></div>
+    <div class="rv-lines">${lines}</div>
+    <div class="st-spacer"></div>
+    <button type="button" class="btn btn-primary btn-block" data-rv-reveal="${s.key}">Reveal</button>
+  </div>`;
+}
+
+function revealResultCardHtml(r) {
+  return `<div class="rv-card">
+    <div class="rv-name rv-result ${r.isEvilWin ? 'evil' : 'good'}">${r.isEvilWin ? 'Evil wins' : 'Good wins'}</div>
+    <div class="st-spacer"></div>
+    <button type="button" class="btn btn-primary btn-block" data-rv-reveal="${REVEAL_RESULT}">Reveal</button>
+  </div>`;
+}
+
+const gameLength = (m) => {
+  const ms = (m.endTs ?? 0) - (m.startTs ?? 0);
+  if (!m.startTs || ms <= 0) return '';
+  const h = Math.floor(ms / 3600000), min = Math.round((ms % 3600000) / 60000);
+  return h ? `${h}h ${min}m` : `${min}m`;
+};
+
+function revealDoneCardHtml(d) {
+  const { m } = d;
+  const bluffs = [...new Set((currentState?.bluffs ?? [])
+    .map(b => scriptRoleId(typeof b === 'string' ? b : b?.id)).filter(Boolean))]
+    .map(id => currentState.roles.find(r => r.id === id));
+  const bluffHtml = bluffs.map(r => `<span class="rv-bluff">${matchTokenHtml({ roleId: r.id, iconUrl: r.iconPath ? null : r.iconUrl ?? null, alignment: ALIGNMENT_BY_TEAM[r.team] || 'good' }, { title: false })}<span>${esc(r.name ?? r.id)}</span></span>`).join('');
+  const team = m.isEvilWin ? 'evil' : 'good';
+  return `<div class="rv-card rv-done rv-done-${team}">
+    <div class="rv-name rv-result ${team}">${m.isEvilWin ? 'Evil wins' : 'Good wins'}</div>
+    ${bluffHtml ? `<div class="rv-bluffs-wrap"><span class="rv-label">Bluffs</span><div class="rv-bluffs">${bluffHtml}</div></div>` : ''}
+    <div class="rv-actions">
+      <button type="button" class="btn btn-primary" data-rv-shot>${ICON_SVG.camera}Screenshot</button>
+      <button type="button" class="btn" data-rv-close>Close</button>
+    </div>
+  </div>`;
+}
+
+// How long the game and each of its phases took, from the timeline. Each
+// phase gets a bar against the longest one.
+function revealTimesHtml(d) {
+  const { startTs, endTs } = d.m;
+  if (!startTs || !endTs) return '';
+  const blocks = timelineBlocks();
+  const from = blocks.findLastIndex(b => b.label === 'Game started' && b.start <= endTs);
+  // From the game's start: the stretch before Night 1 is the setup.
+  const phases = blocks.slice(Math.max(0, from))
+    .filter(b => b.start < endTs)
+    .map(b => ({ label: b.label === 'Game started' ? 'Setup' : b.label, ms: Math.max(0, Math.min(b.end ?? endTs, endTs) - b.start) }))
+    .filter(p => p.label !== 'Setup' || p.ms >= 5000);
+  const longest = Math.max(1, ...phases.map(p => p.ms));
+  const rows = phases.map(p => `<li class="${p.label.startsWith('Night') ? 'night' : 'day'}">
+      <span class="rv-ph-name">${esc(p.label === 'Setup' ? 'Setup' : shortPhase(p.label) || p.label)}</span>
+      <span class="rv-ph-bar"><span style="width:${(100 * p.ms / longest).toFixed(1)}%"></span></span>
+      <span class="rv-ph-dur">${duration(p.ms)}</span></li>`).join('');
+  return `<div class="rv-times">
+    <div><span class="rv-label">Game length</span><div class="rv-total">${gameLength(d.m)}</div></div>
+    ${rows ? `<ol class="rv-phases">${rows}</ol>` : ''}
+  </div>`;
+}
+
+function renderReveal() {
+  const panel = document.getElementById('reveal-panel');
+  const body = document.getElementById('st-tools-body');
+  const on = revealActive();
+  const d = on ? revealData() : null;
+  panel.hidden = !d;
+  body.style.display = d ? 'none' : '';
+  if (!d) {
+    revealPick = null;
+    if (revealHtml) { revealHtml = ''; panel.innerHTML = ''; }
+    return;
+  }
+  const revealedSeats = d.seats.filter(s => s.revealed).length;
+  const card = !d.current ? revealDoneCardHtml(d)
+    : d.current.result ? revealResultCardHtml(d.current)
+    : revealSeatCardHtml(d.current);
+  let n = 0; // players only: the result is a row of its own, not a numbered seat
+  const items = d.queue.map((q) => {
+    const cls = `rv-item${q.revealed ? ' revealed' : ''}${q === d.current ? ' current' : ''}`;
+    const action = q.revealed ? '<span class="rv-ok">✓ Revealed</span>'
+      : `<button type="button" class="btn btn-sm" data-rv-reveal="${q.key}">Reveal</button>`;
+    if (q.result) {
+      return `<li class="${cls} rv-item-result" data-rv-pick="${q.key}">
+        <span class="rv-result ${q.isEvilWin ? 'evil' : 'good'}">${q.isEvilWin ? 'Evil wins' : 'Good wins'}<button type="button" class="rv-switch" data-rv-switch title="Switch to ${q.isEvilWin ? 'Good wins' : 'Evil wins'}" aria-label="Switch to ${q.isEvilWin ? 'Good wins' : 'Evil wins'}">${ICON_SVG.swapResult}</button></span>${action}</li>`;
+    }
+    return `<li class="${cls}" data-rv-pick="${q.key}"><span class="rv-n">${++n}</span>
+      <span class="rv-item-name">${esc(dn(q.name))}</span><span class="rv-item-role role-name ${esc(q.player.team ?? '')}">${esc(q.player.roleName ?? '')}</span>
+      <span class="rv-item-fate">${esc(q.fate)}</span>${action}</li>`;
+  }).join('');
+  const left = d.queue.filter(q => !q.revealed).length;
+  const html = `<div class="rv-head">
+      <div class="st-tab-panel-title">Reveal</div>
+      <span class="rv-progress">${revealedSeats}/${d.seats.length}</span>
+      <label class="rv-order">Order
+        <select data-rv-order>${Object.entries(REVEAL_ORDERS).map(([k, v]) => `<option value="${k}"${k === revealOrder ? ' selected' : ''}>${v}</option>`).join('')}</select>
+      </label>
+    </div>
+    <div class="rv-body">
+      ${card}
+      <div class="rv-queue-wrap">
+        <ol class="rv-queue">${items}</ol>
+        ${left > 1 ? '<button type="button" class="link-btn link-btn-muted" data-rv-all>Reveal all remaining</button>' : ''}
+      </div>
+      ${revealTimesHtml(d)}
+    </div>`;
+  if (html === revealHtml) return;
+  revealHtml = html;
+  panel.innerHTML = html;
+}
+
+function sendReveal(key) {
+  if (key === REVEAL_RESULT) sendBg({ type: 'REVEAL', what: 'result' });
+  else sendBg({ type: 'REVEAL', what: 'player', seat: Number(key) });
+}
+
+document.getElementById('reveal-panel').addEventListener('click', (e) => {
+  const reveal = e.target.closest('[data-rv-reveal]');
+  if (reveal) { revealPick = null; sendReveal(reveal.dataset.rvReveal); return; }
+  if (e.target.closest('[data-rv-all]')) {
+    // In queue order, a moment apart, like botc.app's own Reveal remaining.
+    const d = revealData();
+    (d?.queue ?? []).filter(q => !q.revealed).forEach((q, i) => setTimeout(() => sendReveal(q.key), i * 300));
+    return;
+  }
+  if (e.target.closest('[data-rv-shot]')) { setShotPopup(true); return; }
+  if (e.target.closest('[data-rv-switch]')) { revealPick = null; sendBg({ type: 'REVEAL', what: 'switch' }); return; }
+  if (e.target.closest('[data-rv-close]')) { sendBg({ type: 'REVEAL', what: 'close' }); return; }
+  const pick = e.target.closest('[data-rv-pick]');
+  if (pick && !e.target.closest('button, select, label')) { revealPick = pick.dataset.rvPick; renderReveal(); }
+});
+document.getElementById('reveal-panel').addEventListener('change', (e) => {
+  if (!e.target.matches('[data-rv-order]')) return;
+  revealOrder = e.target.value;
+  revealPick = null;
+  try { localStorage.setItem(REVEAL_ORDER_KEY, revealOrder); } catch { /* ignore */ }
+  renderReveal();
+});
 
 // Imported ClockTracker games may have no recorded result (isEvilWin null).
 const matchWinner = (m) => (m.isEvilWin == null ? '' : m.isEvilWin ? 'evil' : 'good');
@@ -8915,6 +9173,35 @@ document.getElementById('toggle-merge').addEventListener('click', () => {
   renderNotesGrid();
 });
 
+// Storyteller notes lock: Role and Align in the grid set the game, so a stray
+// click there is a real change. While locked they flash the lock instead.
+document.getElementById('toggle-grim-lock').addEventListener('click', (e) => {
+  e.stopPropagation();
+  stGridLocked = !stGridLocked;
+  saveSettings();
+  syncGrimLock();
+});
+
+function syncGrimLock() {
+  const btn = document.getElementById('toggle-grim-lock');
+  btn.classList.toggle('toggle-btn-active', stGridLocked);
+  btn.innerHTML = stGridLocked ? ICON_SVG.lock : ICON_SVG.unlock;
+  btn.title = stGridLocked ? 'Role and alignment locked' : 'Role and alignment unlocked';
+  btn.setAttribute('aria-label', btn.title);
+  btn.setAttribute('aria-pressed', String(stGridLocked));
+  document.getElementById('notes-section').classList.toggle('grim-locked', stGridLocked && viewRole === 'storyteller');
+}
+
+// True (and flashes the lock) when a storyteller grid edit is blocked by it.
+function grimLockBlocks() {
+  if (!stGridLocked) return false;
+  const btn = document.getElementById('toggle-grim-lock');
+  btn.classList.remove('lock-flash');
+  void btn.offsetWidth; // restart the animation on repeated clicks
+  btn.classList.add('lock-flash');
+  return true;
+}
+
 function syncMergeToggle() {
   document.getElementById('toggle-merge').classList.toggle('toggle-btn-active', mergePhases);
 }
@@ -8927,6 +9214,7 @@ function loadSettings() {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     if (typeof s.mergePhases === 'boolean') mergePhases = s.mergePhases;
     if (typeof s.highlightStatus === 'boolean') highlightStatus = s.highlightStatus;
+    if (typeof s.stGridLocked === 'boolean') stGridLocked = s.stGridLocked;
     if (Array.isArray(s.customTimerPresets)) customTimerPresets = s.customTimerPresets;
     if (Array.isArray(s.customSignalPresets)) customSignalPresets = s.customSignalPresets;
   } catch { /* localStorage unavailable / corrupt — use defaults */ }
@@ -8934,12 +9222,13 @@ function loadSettings() {
 
 function saveSettings() {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ mergePhases, highlightStatus, customTimerPresets, customSignalPresets }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ mergePhases, highlightStatus, stGridLocked, customTimerPresets, customSignalPresets }));
   } catch { /* ignore */ }
 }
 
 function applySettingsToUI() {
   syncMergeToggle();
+  syncGrimLock();
   syncStatusHighlight();
   syncRoleSwitch();
   applyViewRole();
@@ -8961,9 +9250,17 @@ function applyViewRole() {
   document.getElementById('players-section')?.style.setProperty('display', isStoryteller ? '' : 'none');
   document.getElementById('script-wrap')?.style.setProperty('display', isStoryteller ? '' : 'none');
   document.getElementById('clear-grimoire-btn')?.style.setProperty('display', isStoryteller ? '' : 'none');
-  document.getElementById('notes-section')?.style.setProperty('display', isStoryteller ? 'none' : '');
+  // The notes grid shows in both views: below the ST tools for the
+  // storyteller (night steps and deaths fill it in), on top for a player.
+  const notes = document.getElementById('notes-section');
+  const tools = document.getElementById('st-tools-section');
+  if (notes && tools) { if (isStoryteller) tools.after(notes); else tools.before(notes); }
+  document.getElementById('toggle-grim-lock').hidden = !isStoryteller;
+  document.getElementById('add-note-row').hidden = isStoryteller;
+  syncGrimLock();
   updateVotePlan();
-  if (!isStoryteller) { lastNotesKey = null; renderNotesGrid(); }
+  lastNotesKey = null; renderNotesGrid();
+  renderReveal();
 }
 
 document.getElementById('role-switch').addEventListener('click', () => {
@@ -9587,6 +9884,7 @@ function applyFullRefresh(response) {
   allTextMessages = response.textMessages ?? [];
   renderMessages();
   renderNotesGrid();
+  renderReveal();
   archiveMatch();
 }
 
@@ -9605,7 +9903,7 @@ chrome.runtime.onMessage.addListener((message) => {
           nameMap[id] = name;
         }
       }
-      renderState(payload.data); patchTimelineNames(); materializeStatusChips(); renderTimeline(); renderNotesGrid(); refreshPlayerTimeline();
+      renderState(payload.data); patchTimelineNames(); materializeStatusChips(); renderTimeline(); renderNotesGrid(); refreshPlayerTimeline(); renderReveal();
       if (nameMapGrew) { renderNominations(); renderChats(); renderMessages(); refreshPlayerTimeline(); }
       archiveMatch();
     }
@@ -9623,6 +9921,7 @@ chrome.runtime.onMessage.addListener((message) => {
     addTimelineEvents(message.events ?? []);
     renderNotesGrid();
     refreshPlayerTimeline();
+    renderReveal();
     archiveMatch();
   }
   if (message.type === 'NOMINATIONS_UPDATE') {

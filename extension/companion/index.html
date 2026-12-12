@@ -86,7 +86,7 @@
 			</div>
 		</div>
 		<section id="notes-section">
-			<h2><span class="chevron">▾</span> Notes <button id="add-note-row" class="toggle-btn" title="Add a row for a role whose player you don't know yet, or under a label of your own">+ role notes</button> <button id="toggle-merge" class="toggle-btn" title="One column per round (Night N + Day N) instead of one per phase">merge day/night</button> <button id="toggle-status-hl" class="toggle-btn" title="Highlight cells where someone died, was executed, survived an execution or was revived">highlight deaths</button> <button id="clear-notes" class="toggle-btn">clear</button></h2>
+			<h2><span class="chevron">▾</span> Notes <button id="toggle-grim-lock" class="toggle-btn grim-lock-btn" hidden></button> <button id="add-note-row" class="toggle-btn" title="Add a row for a role whose player you don't know yet, or under a label of your own">+ role notes</button> <button id="toggle-merge" class="toggle-btn" title="One column per round (Night N + Day N) instead of one per phase">merge day/night</button> <button id="toggle-status-hl" class="toggle-btn" title="Highlight cells where someone died, was executed, survived an execution or was revived">highlight deaths</button> <button id="clear-notes" class="toggle-btn">clear</button></h2>
 			<div class="notes-scroll">
 				<table id="role-notes-table" style="display:none"></table>
 				<table id="notes-table"></table>
@@ -297,6 +297,7 @@
 					</div>
 				</div>
 			</div>
+			<div id="reveal-panel" hidden></div>
 		</section>
 
 		<div class="main-grid">

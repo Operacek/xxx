@@ -757,6 +757,11 @@
       // Voice channel we are currently in ('' when not in a call) — live store only,
       // never persisted. Drives the companion's join/leave button state.
       chatChannel: getStore()?.state?.chat?.channel ?? '',
+      // The end-of-game reveal: botc.app is in it while the game runs and its
+      // history has an 'end'. The result is announced once a storyteller is
+      // 'revealed'; each seat's own 'revealed' is in its status.
+      revealing: getStore()?.state?.session?.hook?.name === 'reveal-grimoire',
+      resultRevealed: (getStore()?.state?.players?.storytellers ?? []).some(st => !!st?.status?.includes?.('revealed')),
     };
   };
 
@@ -889,6 +894,8 @@
         post({ type: 'STORE_EVENT', name: 'textMessageIndicator', data: { senderId: String(senderId), recipientId: String(recipientId), length: length ?? null } });
       }
       if (mutation.type === 'session/setUsers' || mutation.type === 'session/updateUser') debouncedSend();
+      // The reveal stage and who's revealed in it (see `revealing` in buildState).
+      if (['session/setHook', 'players/updatePlayer', 'players/updateStoryteller', 'players/removePlayersStatus', 'game/toggleRunning'].includes(mutation.type)) debouncedSend();
       if (mutation.type === 'session/raiseHand' || mutation.type === 'session/setRaisedHands') { syncRaisedHands(); debouncedSend(); }
       if (mutation.type === 'session/addSignal' || mutation.type === 'session/clearSignals' || mutation.type.startsWith('session/') && /timer/i.test(mutation.type)) debouncedSend();
     });
@@ -1018,6 +1025,61 @@
       try {
         const store = getStore();
         if (store) endGameAsApp(store, !!event.data.isEvilWin);
+      } catch { /* page not ready or store unavailable */ }
+    }
+    // The end-of-game grimoire reveal, as botc.app's reveal overlay does it:
+    // a seat gets 'revealed' in its status (players then see its true role),
+    // the result is the first storyteller's 'revealed', and Close stops the
+    // game and leaves the reveal. Only during the reveal stage; Close only
+    // once someone is revealed (before that botc.app's Close cancels the end).
+    if (event.data?.type === 'REVEAL') {
+      try {
+        const store = getStore();
+        if (store && store.state.session?.hook?.name === 'reveal-grimoire') {
+          const { players = [], storytellers = [] } = store.state.players ?? {};
+          const isRevealed = (x) => !!x?.status?.includes?.('revealed');
+          const withRevealed = (x) => [...(x.status ?? []), 'revealed'];
+          const { what, seat } = event.data;
+          if (what === 'player') {
+            const p = players[seat];
+            if (p && !isRevealed(p)) store.commit('players/updatePlayer', { player: p, property: 'status', value: withRevealed(p) });
+          } else if (what === 'result') {
+            const st = storytellers[0];
+            if (st && !isRevealed(st)) store.commit('players/updateStoryteller', { storyteller: st, property: 'status', value: withRevealed(st) });
+          } else if (what === 'switch') {
+            // The other result, mid-reveal. botc.app only ends a game outside
+            // the reveal, so leave it, end again (a new 'end' entry from the
+            // server; the old one goes), and once the reveal is back with the
+            // new entry, re-reveal the seats that were revealed. The result
+            // itself starts unannounced again.
+            const history = store.state.game.history;
+            const oldEnd = [...history].reverse().find(h => h.type === 'end');
+            if (oldEnd) {
+              const wasRevealed = players.map(isRevealed);
+              store.commit('session/setHook', { name: '', isInternal: true });
+              endGameAsApp(store, !oldEnd.data?.isEvilWin);
+              const started = Date.now();
+              const reReveal = () => {
+                const s = store.state;
+                const end = [...s.game.history].reverse().find(h => h.type === 'end');
+                if (!end || end === oldEnd || end.id === oldEnd.id || s.session?.hook?.name !== 'reveal-grimoire') {
+                  if (Date.now() - started < 8000) setTimeout(reReveal, 200);
+                  return;
+                }
+                s.players.players.forEach((p, i) => {
+                  if (wasRevealed[i] && !isRevealed(p)) store.commit('players/updatePlayer', { player: p, property: 'status', value: withRevealed(p) });
+                });
+                debouncedSend();
+              };
+              setTimeout(reReveal, 200);
+            }
+          } else if (what === 'close' && players.some(isRevealed)) {
+            store.commit('game/toggleRunning', false);
+            store.commit('setGrimoireMode', 'grimoire');
+            store.commit('session/setHook', { name: '', isInternal: true });
+          }
+          debouncedSend();
+        }
       } catch { /* page not ready or store unavailable */ }
     }
     if (event.data?.type === 'GONG') {
