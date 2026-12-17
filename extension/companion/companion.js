@@ -13,6 +13,7 @@ if (typeof chrome === 'undefined' || !chrome.runtime) {
 // Full sorted timeline kept locally so we can re-render intervals
 let fullTimeline = [];
 let currentState = null;
+const SHOW_BUTTONS = []; // see "Storyteller shows"
 let allNominations = [];
 // The nomination currently on the floor, before its closing frame lands. Kept
 // apart from allNominations so it can't reach the vote maths half-built — the
@@ -6091,6 +6092,98 @@ let conn = null;             // last CONN payload from the page bridge
 let lastConnTs = Date.now(); // when it arrived (page load until the first one)
 let bridgeCheck = null;      // last CHECK_CONNECTION result
 
+// ── Storyteller shows (see "Storyteller shows" in page-bridge.js) ──
+// The bridge runs them; this panel starts and stops them. Each show adds an
+// entry to SHOW_BUTTONS: { id, label, tip, order,
+//   active(shows) → running?, why(vc) → reason it can't start ('' = it can),
+//   click(), controls?: html for extra controls, act?(action, el), sync?(row, vc),
+//   independent?: true for a switch that doesn't run on the timer }.
+// Extra controls carry data-show-act="action" and reach act() on click/change.
+const SHOW_LANG_KEY = 'showLang';
+let showLang = (() => {
+  try { return localStorage.getItem(SHOW_LANG_KEY) || ((navigator.language || '').toLowerCase().startsWith('cs') ? 'cs' : 'en'); } catch { return 'en'; }
+})();
+let showsRendered = '';
+
+function sendShow(kind, data = {}) {
+  sendBg({ type: 'SHOW', kind, lang: showLang, ...data });
+}
+
+// Why no show can start right now ('' = shows may run).
+function showsBlocker(vc) {
+  if (!vc) return 'Not connected to botc.app';
+  if (!amIStoryteller()) return 'Only the storyteller can do this';
+  return '';
+}
+
+function updateShowsPanel() {
+  const panel = document.getElementById('st-shows');
+  if (!panel) return;
+  panel.hidden = !amIStoryteller();
+  if (panel.hidden) return;
+  const grid = document.getElementById('shows-grid');
+  const entries = [...SHOW_BUTTONS].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  const key = entries.map(e => e.id).join();
+  if (showsRendered !== key) {
+    showsRendered = key;
+    grid.innerHTML = entries.map(e => `<div class="show-row" data-show="${esc(e.id)}">
+      <button class="btn btn-ghost btn-sm show-btn" data-show-main="${esc(e.id)}">${esc(e.label)}</button>${e.controls ?? ''}</div>`).join('');
+  }
+  const vc = voteClock;
+  const shows = vc?.shows ?? {};
+  const base = showsBlocker(vc);
+  for (const e of entries) {
+    const row = grid.querySelector(`[data-show="${CSS.escape(e.id)}"]`);
+    const btn = row?.querySelector('.show-btn');
+    if (!btn) continue;
+    const on = !!e.active?.(shows);
+    btn.classList.toggle('toggle-btn-active', on);
+    const why = base || (on ? '' : (e.why?.(vc) ?? ''))
+      || (!on && !e.independent && shows.running && e.id !== shows.running ? 'Another show is running — click it to stop it first' : '');
+    btn.disabled = !!why;
+    btn.title = why || (on ? 'Running — click to stop and put things back' : e.tip ?? '');
+    try { e.sync?.(row, vc); } catch { /* a show's extra controls must not break the panel */ }
+  }
+  const status = document.getElementById('shows-status');
+  if (status) {
+    const running = entries.find(e => e.id === shows.running || e.active?.(shows));
+    status.textContent = running ? `${running.label}: running` : '';
+  }
+}
+
+function wireShowsPanel() {
+  const panel = document.getElementById('st-shows');
+  if (!panel) return;
+  const lang = document.getElementById('shows-lang');
+  if (lang) {
+    lang.value = showLang;
+    lang.addEventListener('change', () => {
+      showLang = lang.value === 'cs' ? 'cs' : 'en';
+      try { localStorage.setItem(SHOW_LANG_KEY, showLang); } catch { /* not saved, still used */ }
+    });
+  }
+  const entryOf = (el) => SHOW_BUTTONS.find(e => e.id === el.closest('[data-show]')?.dataset.show);
+  panel.addEventListener('click', (ev) => {
+    const main = ev.target.closest('[data-show-main]');
+    if (main) { entryOf(main)?.click(); return; }
+    const ctl = ev.target.closest('button[data-show-act]');
+    if (ctl) entryOf(ctl)?.act?.(ctl.dataset.showAct, ctl);
+  });
+  panel.addEventListener('change', (ev) => {
+    const ctl = ev.target.closest('input[data-show-act], select[data-show-act]');
+    if (ctl) entryOf(ctl)?.act?.(ctl.dataset.showAct, ctl);
+  });
+  panel.addEventListener('toggle', () => { if (panel.open) updateShowsPanel(); });
+}
+wireShowsPanel();
+
+// The main listener applies a state or clock update first; the panel follows.
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type !== 'BOTC_UPDATE') return;
+  const t = message.payload?.type;
+  if (t === 'VOTE_CLOCK' || t === 'STATE') setTimeout(updateShowsPanel, 0);
+});
+
 function applyConn(data) {
   const before = liveSession();
   conn = data;
@@ -9605,6 +9698,50 @@ function renderPreviewCard(entry) {
     </div>
   </div>`;
 }
+
+// Show: Chaos script (see "Storyteller shows" in page-bridge.js): random
+// characters from Trouble Brewing, Bad Moon Rising, Sects & Violets and the
+// Carousel — 13 Townsfolk, 4 Outsiders, 4 Minions, 4 Demons — redrawn until
+// the library's difficulty estimate lands in the chosen range (or as close as
+// 300 draws get). Before the game only.
+const CHAOS_COUNTS = { townsfolk: 13, outsider: 4, minion: 4, demon: 4 };
+const CHAOS_EDITIONS = new Set(['tb', 'bmr', 'snv', 'carousel']);
+const CHAOS_LEVELS = { any: [1, 5], easy: [1, 2.6], medium: [2.6, 3.4], hard: [3.4, 5] };
+const chaosShuffle = (xs) => {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+function chaosScript(level) {
+  const [lo, hi] = CHAOS_LEVELS[level] ?? CHAOS_LEVELS.any;
+  const pool = {};
+  for (const r of _roles()) if (CHAOS_COUNTS[r.team] && CHAOS_EDITIONS.has(r.edition)) (pool[r.team] ??= []).push(r);
+  let best = null;
+  for (let i = 0; i < 300; i++) {
+    const rolesByTeam = Object.fromEntries(Object.entries(CHAOS_COUNTS).map(([team, n]) =>
+      [team, chaosShuffle(pool[team] ?? []).slice(0, n).map(r => ({ id: r.id, name: r.name, edition: r.edition }))]));
+    const score = scriptComplexity(rolesByTeam)?.score ?? 3;
+    const miss = score < lo ? lo - score : score > hi ? score - hi : 0;
+    if (!best || miss < best.miss) best = { rolesByTeam, score, miss };
+    if (!miss) break;
+  }
+  const name = `Chaos #${Math.floor(1000 + Math.random() * 9000)}`;
+  return { author: 'BOTC Tool', name, roles: Object.values(best.rolesByTeam).flat().map(r => ({ id: r.id })), score: best.score };
+}
+SHOW_BUTTONS.push({
+  id: 'chaosScript', order: 100, label: '🌀 Chaos script',
+  tip: 'Before the game: brews a random script (13 Townsfolk, 4 Outsiders, 4 Minions, 4 Demons from the base three and the Carousel) at the chosen difficulty and loads it for everyone',
+  controls: '<select class="show-select" data-show-act="level" title="Difficulty, as the script library estimates it"><option value="any">Any</option><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>',
+  active: (shows) => shows.running === 'script' && shows.info?.from === 'chaos',
+  why: () => (currentState?.isRunning ? 'Only before the game starts' : ''),
+  click: () => {
+    const level = document.querySelector('[data-show="chaosScript"] [data-show-act="level"]')?.value ?? 'any';
+    const { score, ...script } = chaosScript(level);
+    const decoys = Array.from({ length: 6 }, () => `Chaos #${Math.floor(1000 + Math.random() * 9000)}`);
+    sendShow('script', { script, decoys, from: 'chaos',
+      intro: showLang === 'cs' ? `🌀 Míchám chaos skript… (obtížnost ${score.toFixed(1)})` : `🌀 Brewing a chaos script… (difficulty ${score.toFixed(1)})` });
+  },
+});
 
 function renderSessions() {
   const list = document.getElementById('preview-list');
