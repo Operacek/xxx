@@ -1760,6 +1760,31 @@
   // ── Watch localStorage ────────────────────────────────────────────────────
 
   let debounceTimer = null;
+  // ── Show: MVP vote ──
+  // A hand poll round the table for the player of the game; the winner (or
+  // the tie) and the tally go to the public chat.
+  SHOWS.mvp = () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'mvp') { showEnd(); return; }
+    showPoll(store, 'mvp', {
+      intro: tr('🏆 Player of the game: raise your hand for your pick', '🏆 Hráč hry: zvedni ruku u svého favorita'),
+      ask: (name) => tr(`🏆 MVP: ${name}? ✋`, `🏆 MVP: ${name}? ✋`),
+      done: (s, results) => {
+        const top = results[0]?.votes ?? 0;
+        if (!top) { showSay(tr('🏆 MVP: no hands this time', '🏆 MVP: tentokrát žádná ruka')); return; }
+        const winners = results.filter(r => r.votes === top).map(r => r.name);
+        const rest = results.filter(r => r.votes > 0 && r.votes < top).slice(0, 4).map(r => `${r.name} ${r.votes}`).join(' · ');
+        showGong(s);
+        showTitle(s, `🏆 ${winners.join(' & ')}`, 8000);
+        showSay([
+          tr(`🏆 MVP: ${winners.join(' & ')} (${top})`, `🏆 MVP: ${winners.join(' & ')} (${top})`),
+          rest ? tr(`Also voted: ${rest}`, `Další hlasy: ${rest}`) : '',
+        ]);
+      },
+    });
+  };
+
   // botc.app's game/endGame action from after its Good / Evil dialogue (which
   // can't be answered from here), step for step. The bare game/endGame commit
   // skips the preparation: at night the end doesn't happen, an earlier 'end'

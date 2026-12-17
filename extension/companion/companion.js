@@ -9304,6 +9304,15 @@ function nightStepBodyHtml(c) {
   return `<div class="nstep-body">${when}${warn}${inputs}${placesHtml}${replyHtml}${preview}${notifies}<div class="nstep-actions">${buttons}</div></div>`;
 }
 
+// Show: MVP vote (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'mvp', order: 70, label: '🏆 MVP vote',
+  tip: 'Goes round the table: players raise a hand for the player of the game. The winner goes on the timer and in the public chat',
+  active: (shows) => shows.running === 'mvp',
+  why: (vc) => (vc.nomination ? 'Close the open nomination first' : ''),
+  click: () => sendShow('mvp'),
+});
+
 function renderNightStepsHtml(night) {
   buildNightSteps(night); // first pass fills the steps (a grant filled now, e.g. the Cannibal's, shows below)
   const { items, confirms } = buildNightSteps(night);
