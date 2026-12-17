@@ -245,6 +245,26 @@
 							<button id="players-wheel-btn" class="btn btn-ghost btn-sm" title="Spin the clock hand and stop on a random player — for whatever you like. Adds an empty seat for it and removes it again"><svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 12V3M12 12l6.4 6.4M12 12l-6.4 6.4"></path><circle cx="12" cy="12" r="1.5"></circle></svg> <span class="wheel-label">Wheel of fortune</span></button>
 						</div>
 					</div>
+					<details id="fun-tricks" hidden>
+						<summary>Table tricks <span class="fun-sub">everyone sees them; all but Musical chairs put everything back</span></summary>
+						<div class="fun-grid" role="group" aria-label="Table tricks">
+							<button class="btn btn-ghost btn-sm" data-fun="chairs" title="Before the game: the seats reshuffle a few times in a row and the last order stays">🪑 Musical chairs</button>
+							<button class="btn btn-ghost btn-sm" data-fun="teleport" title="Two random players swap seats, and swap back 5 seconds later">✨ Teleport</button>
+							<button class="btn btn-ghost btn-sm" data-fun="ghost" title="A random living player's death shroud flickers for a second. Not logged as a death, and they always end alive">👻 Ghost flicker</button>
+							<button class="btn btn-ghost btn-sm" data-fun="bomb" title="The timer turns into a 10-second bomb that goes off with nothing happening, then your timer is back">💣 Bomb timer</button>
+						</div>
+						<div id="fun-status" class="fun-status" aria-live="polite"></div>
+						<div class="fun-cols">
+							<div class="fun-box">
+								<div class="fun-box-head"><span>⏱ Buzzer <span class="fun-sub">only you see it</span></span><button id="fun-buzzer-arm" class="btn btn-ghost btn-sm" title="Start the race: hands raised from now on are ranked to the millisecond">Arm</button></div>
+								<ol id="fun-buzzer-list" class="fun-buzzer-list"></ol>
+							</div>
+							<div class="fun-box">
+								<div class="fun-box-head"><span>🎟 Seat bingo <span class="fun-sub">only you see it</span></span><button id="fun-bingo-new" class="btn btn-ghost btn-sm" title="Deal a new card">New card</button></div>
+								<div id="fun-bingo" class="fun-bingo"></div>
+							</div>
+						</div>
+					</details>
 				</section>
 				<div id="st-tab-timer" class="st-tab-panel">
 					<div class="st-tab-panel-head">
