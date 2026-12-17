@@ -2537,6 +2537,14 @@ function openPopover(player, phase, anchorEl, chipIdx = null) {
   noteInput.setSelectionRange(noteInput.value.length, noteInput.value.length);
 }
 
+// Show: Are you awake? (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'nudge', order: 230, label: '👀 Are you awake?', independent: true,
+  tip: 'While on: at night, a player you asked to choose (or to use their ability) who sends nothing back for 30 seconds gets one more "Make a choice!" signal',
+  active: (shows) => !!shows.nudge?.auto,
+  click: () => sendShow('nudge', { value: !voteClock?.shows?.nudge?.auto }),
+});
+
 function savePlayerMeta(name) {
   sendBg({ type: 'SAVE_PLAYER_META', name, meta: playerMeta[name] ?? {} });
   renderPlayers(); renderNightOrder(); // role assignments feed both role views

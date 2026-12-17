@@ -2288,6 +2288,44 @@
       wsHooked: hookedSockets > 0,
     };
   };
+  // ── Show: Are you awake? ──
+  // At night, when the storyteller's signal asks a player for something
+  // ("Make a choice!" or "Use your ability?") and NUDGE_MS pass with no
+  // signal back from them, they get one more "Make a choice!" — once per ask.
+  // Only while switched on.
+  let nudgeAuto = true;
+  let nudging = false;
+  const NUDGE_MS = 30000;
+  const nudgeTimers = new Map(); // userId → timeout
+  const signalsOf = (store, uid) => {
+    const list = store.state.session?.signals?.[uid];
+    return Array.isArray(list) ? list : Object.values(list ?? {});
+  };
+  SHOW_HOOKS.push((store, mutation) => {
+    if (mutation.type !== 'session/addSignal' || nudging || !nudgeAuto) return;
+    const p = mutation.payload;
+    if (p?.isInbound || !Array.isArray(p?.userIds) || !showIsST(store) || !store.getters['game/isNight']) return;
+    if (!(p.message ?? []).some(t => t?.id === 'choice' || t?.id === 'ability')) return;
+    const askedAt = Date.now();
+    for (const uid of p.userIds.map(String)) {
+      clearTimeout(nudgeTimers.get(uid));
+      nudgeTimers.set(uid, setTimeout(() => {
+        nudgeTimers.delete(uid);
+        const s = getStore();
+        if (!s || !nudgeAuto || !s.getters['game/isNight']) return;
+        if (signalsOf(s, uid).some(e => e?.isInbound && (e.timestamp ?? 0) >= askedAt)) return;
+        nudging = true;
+        try { s.commit('session/addSignal', { userIds: [uid], message: [{ id: 'choice' }], isInbound: false }); } finally { nudging = false; }
+      }, NUDGE_MS));
+    }
+  });
+  SHOW_STATE.nudge = () => ({ auto: nudgeAuto, waiting: nudgeTimers.size });
+  SHOWS.nudge = ({ value }) => {
+    nudgeAuto = !!value;
+    if (!nudgeAuto) { nudgeTimers.forEach(clearTimeout); nudgeTimers.clear(); }
+    postClock();
+  };
+
   const postConn = () => post({ type: 'CONN', data: connOf() });
   const CONN_MUTATIONS = new Set([
     'session/toggleConnected', 'session/toggleReconnecting', 'session/setPing', 'session/setSessionId',
