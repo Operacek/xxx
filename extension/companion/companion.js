@@ -13,6 +13,7 @@ if (typeof chrome === 'undefined' || !chrome.runtime) {
 // Full sorted timeline kept locally so we can re-render intervals
 let fullTimeline = [];
 let currentState = null;
+const SHOW_BUTTONS = []; // see "Storyteller shows"
 let allNominations = [];
 // The nomination currently on the floor, before its closing frame lands. Kept
 // apart from allNominations so it can't reach the vote maths half-built — the
@@ -3036,6 +3037,52 @@ function nightStepSuggestions(player) {
   }
   return out;
 }
+
+// Czech character names (this panel only). botc.app has no Czech character
+// names, so they come from the Czech scripts in the script library: what a
+// script calls an official character, when that differs from its English
+// name (the most common one wins). On renames the characters wherever this
+// panel shows them; off puts the English names back.
+const CZ_NAMES_KEY = 'czechRoleNames';
+const czEnglish = new Map(); // id → English name while the Czech ones are in
+function czechNameMap() {
+  const votes = {};
+  for (const s of scriptLibrary) for (const r of s.roles ?? []) {
+    const c = classifyScriptRoleTeam(r);
+    const english = czEnglish.get(c.id) ?? c.canonicalName;
+    if (!c.id || !c.name || !english || c.name === english || c.name.toLowerCase() === c.id) continue;
+    ((votes[c.id] ??= {})[c.name] = (votes[c.id][c.name] ?? 0) + 1);
+  }
+  return Object.fromEntries(Object.entries(votes).map(([id, names]) => [id, Object.entries(names).sort((a, b) => b[1] - a[1])[0][0]]));
+}
+function applyCzechNames(map) {
+  for (const r of _roles()) {
+    if (map && map[r.id]) { if (!czEnglish.has(r.id)) czEnglish.set(r.id, r.name); r.name = map[r.id]; }
+    else if (czEnglish.has(r.id)) { r.name = czEnglish.get(r.id); czEnglish.delete(r.id); }
+  }
+  for (const fn of ['renderNotesGrid', 'renderTimeline', 'renderNightOrder', 'renderPlayers', 'renderNominations']) {
+    try { if (typeof globalThis[fn] === 'function') globalThis[fn](); } catch { /* a panel that isn't ready redraws later */ }
+  }
+}
+function czechNamesSaved() {
+  try { return JSON.parse(localStorage.getItem(CZ_NAMES_KEY) ?? 'null'); } catch { return null; }
+}
+let czState = czechNamesSaved() ?? { on: false, map: null };
+try { if (czState.on && czState.map) applyCzechNames(czState.map); } catch { /* English stays */ }
+SHOW_BUTTONS.push({
+  id: 'czechNames', order: 280, label: '🇨🇿 Czech character names', independent: true,
+  tip: 'Shows the characters in this panel under their Czech names, taken from the Czech scripts in your script library. Only you see it',
+  active: () => !!czState.on,
+  why: () => (czState.on || scriptLibrary.length ? '' : 'Open your script library first (the scroll icon at the top)'),
+  click: () => {
+    const on = !czState.on;
+    const map = on ? czechNameMap() : null;
+    czState = { on, map: map ?? czState.map };
+    try { localStorage.setItem(CZ_NAMES_KEY, JSON.stringify(czState)); } catch { /* applies for now anyway */ }
+    applyCzechNames(map);
+    updateShowsPanel();
+  },
+});
 
 function signalSuggestions() {
   const players = (currentState?.players ?? []).slice().sort((a, b) => a.seat - b.seat);
@@ -6090,6 +6137,98 @@ const CONN_STALE_MS = 3 * CONN_CHECK_MS + 2000; // three pings in a row unanswer
 let conn = null;             // last CONN payload from the page bridge
 let lastConnTs = Date.now(); // when it arrived (page load until the first one)
 let bridgeCheck = null;      // last CHECK_CONNECTION result
+
+// ── Storyteller shows (see "Storyteller shows" in page-bridge.js) ──
+// The bridge runs them; this panel starts and stops them. Each show adds an
+// entry to SHOW_BUTTONS: { id, label, tip, order,
+//   active(shows) → running?, why(vc) → reason it can't start ('' = it can),
+//   click(), controls?: html for extra controls, act?(action, el), sync?(row, vc),
+//   independent?: true for a switch that doesn't run on the timer }.
+// Extra controls carry data-show-act="action" and reach act() on click/change.
+const SHOW_LANG_KEY = 'showLang';
+let showLang = (() => {
+  try { return localStorage.getItem(SHOW_LANG_KEY) || ((navigator.language || '').toLowerCase().startsWith('cs') ? 'cs' : 'en'); } catch { return 'en'; }
+})();
+let showsRendered = '';
+
+function sendShow(kind, data = {}) {
+  sendBg({ type: 'SHOW', kind, lang: showLang, ...data });
+}
+
+// Why no show can start right now ('' = shows may run).
+function showsBlocker(vc) {
+  if (!vc) return 'Not connected to botc.app';
+  if (!amIStoryteller()) return 'Only the storyteller can do this';
+  return '';
+}
+
+function updateShowsPanel() {
+  const panel = document.getElementById('st-shows');
+  if (!panel) return;
+  panel.hidden = !amIStoryteller();
+  if (panel.hidden) return;
+  const grid = document.getElementById('shows-grid');
+  const entries = [...SHOW_BUTTONS].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  const key = entries.map(e => e.id).join();
+  if (showsRendered !== key) {
+    showsRendered = key;
+    grid.innerHTML = entries.map(e => `<div class="show-row" data-show="${esc(e.id)}">
+      <button class="btn btn-ghost btn-sm show-btn" data-show-main="${esc(e.id)}">${esc(e.label)}</button>${e.controls ?? ''}</div>`).join('');
+  }
+  const vc = voteClock;
+  const shows = vc?.shows ?? {};
+  const base = showsBlocker(vc);
+  for (const e of entries) {
+    const row = grid.querySelector(`[data-show="${CSS.escape(e.id)}"]`);
+    const btn = row?.querySelector('.show-btn');
+    if (!btn) continue;
+    const on = !!e.active?.(shows);
+    btn.classList.toggle('toggle-btn-active', on);
+    const why = base || (on ? '' : (e.why?.(vc) ?? ''))
+      || (!on && !e.independent && shows.running && e.id !== shows.running ? 'Another show is running — click it to stop it first' : '');
+    btn.disabled = !!why;
+    btn.title = why || (on ? 'Running — click to stop and put things back' : e.tip ?? '');
+    try { e.sync?.(row, vc); } catch { /* a show's extra controls must not break the panel */ }
+  }
+  const status = document.getElementById('shows-status');
+  if (status) {
+    const running = entries.find(e => e.id === shows.running || e.active?.(shows));
+    status.textContent = running ? `${running.label}: running` : '';
+  }
+}
+
+function wireShowsPanel() {
+  const panel = document.getElementById('st-shows');
+  if (!panel) return;
+  const lang = document.getElementById('shows-lang');
+  if (lang) {
+    lang.value = showLang;
+    lang.addEventListener('change', () => {
+      showLang = lang.value === 'cs' ? 'cs' : 'en';
+      try { localStorage.setItem(SHOW_LANG_KEY, showLang); } catch { /* not saved, still used */ }
+    });
+  }
+  const entryOf = (el) => SHOW_BUTTONS.find(e => e.id === el.closest('[data-show]')?.dataset.show);
+  panel.addEventListener('click', (ev) => {
+    const main = ev.target.closest('[data-show-main]');
+    if (main) { entryOf(main)?.click(); return; }
+    const ctl = ev.target.closest('button[data-show-act]');
+    if (ctl) entryOf(ctl)?.act?.(ctl.dataset.showAct, ctl);
+  });
+  panel.addEventListener('change', (ev) => {
+    const ctl = ev.target.closest('input[data-show-act], select[data-show-act]');
+    if (ctl) entryOf(ctl)?.act?.(ctl.dataset.showAct, ctl);
+  });
+  panel.addEventListener('toggle', () => { if (panel.open) updateShowsPanel(); });
+}
+wireShowsPanel();
+
+// The main listener applies a state or clock update first; the panel follows.
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type !== 'BOTC_UPDATE') return;
+  const t = message.payload?.type;
+  if (t === 'VOTE_CLOCK' || t === 'STATE') setTimeout(updateShowsPanel, 0);
+});
 
 function applyConn(data) {
   const before = liveSession();
