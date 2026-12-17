@@ -7152,6 +7152,153 @@ function wireVoteTarget() {
 }
 wireVoteTarget();
 
+// ── Table tricks (see "Table tricks" in page-bridge.js) ──
+// The bridge runs them; this panel only starts and stops them, and says why
+// one can't start. Buzzer and Seat bingo live only here.
+const FUN_LABELS = { chairs: 'Musical chairs', teleport: 'Teleport', ghost: 'Ghost flicker', bomb: 'Bomb timer' };
+const FUN_BLOCKER_TEXT = {
+  'storyteller only': 'Only the storyteller can do this',
+  'another trick is on': 'The Wheel, Shut up and listen, Carousel, Mark tease or a hand trick is on',
+  'nomination open': 'Close the open nomination first',
+  'game running': 'Only before the game starts',
+  'too few players': 'Needs at least two players',
+};
+
+function updateFunPanel() {
+  const panel = document.getElementById('fun-tricks');
+  if (!panel) return;
+  panel.hidden = !amIStoryteller();
+  if (panel.hidden) return;
+  const vc = voteClock;
+  const running = vc?.fun ?? null;
+  panel.querySelectorAll('[data-fun]').forEach(btn => {
+    const kind = btn.dataset.fun;
+    const on = running?.kind === kind;
+    btn.classList.toggle('toggle-btn-active', on);
+    const why = !vc ? 'Not connected to botc.app'
+      : on ? ''
+      : running ? `${FUN_LABELS[running.kind]} is running`
+      : FUN_BLOCKER_TEXT[vc.funBlockers?.[kind]] ?? (vc.funBlockers?.[kind] || '');
+    btn.disabled = !!why;
+    // A disabled button gets no hover cue, so the reason goes in its title.
+    btn.title = why || btn.dataset.tip || '';
+  });
+  const status = document.getElementById('fun-status');
+  if (status) {
+    let text = '';
+    if (running) {
+      const info = running.info;
+      const who = info?.seats ? info.seats.map(s => dn(seatName(s))).join(' ⇄ ')
+        : info?.seat != null ? dn(seatName(info.seat)) : '';
+      text = `${FUN_LABELS[running.kind]}${who ? `: ${who}` : ''}${running.status === 'boom' ? ' 💥' : ''} — click it again to stop and put things back`;
+    }
+    status.textContent = text;
+  }
+  renderBuzzer();
+}
+
+// Buzzer: once armed, hands raised outside a nomination are ranked by when
+// the storyteller's client got them (the same stamps as the circle's hand order).
+let buzzerArmedAt = null;
+function renderBuzzer() {
+  const list = document.getElementById('fun-buzzer-list');
+  if (!list) return;
+  if (buzzerArmedAt == null) { list.innerHTML = '<li class="fun-buzzer-empty">Arm it, say “first hand up wins”.</li>'; return; }
+  const bySeatId = new Map((currentState?.players ?? []).filter(p => p.id).map(p => [String(p.id), p]));
+  const hits = (currentState?.raisedHands ?? [])
+    .filter(h => h.at != null && h.at >= buzzerArmedAt && bySeatId.has(h.id))
+    .sort((a, b) => a.at - b.at);
+  if (!hits.length) { list.innerHTML = '<li class="fun-buzzer-empty">Waiting for a hand…</li>'; return; }
+  const first = hits[0].at;
+  list.innerHTML = hits.map((h, i) => {
+    const p = bySeatId.get(h.id);
+    const gap = i === 0 ? `${((h.at - buzzerArmedAt) / 1000).toFixed(3)} s` : `+${h.at - first} ms`;
+    return `<li>${esc(displayName(p, p.seat))} <span class="fun-sub">${gap}</span></li>`;
+  }).join('');
+}
+
+// Seat bingo: a 3×3 card of things that may happen this game, ticked off
+// from the nomination history and the timeline.
+const BINGO_SQUARES = (() => {
+  const counted = (n) => (n.locked ?? 0) > 1 || (n.yesSeats?.length ?? 0) > 0;
+  const yes = (n) => n.yesSeats?.length ?? 0;
+  const byPhase = (items, phases) => {
+    const groups = new Map();
+    for (const it of items) {
+      const key = phases.filter(t => t <= it.ts).pop() ?? 0;
+      groups.set(key, [...(groups.get(key) ?? []), it]);
+    }
+    return [...groups.values()];
+  };
+  return [
+    { id: 'self', text: 'Someone nominates themselves', hit: ({ noms }) => noms.some(n => n.nominatorSeat === n.nomineeSeat) },
+    { id: 'zero', text: 'A nomination gets no votes', hit: ({ noms }) => noms.some(n => counted(n) && yes(n) === 0) },
+    { id: 'nominee', text: 'The nominee votes for themselves', hit: ({ noms }) => noms.some(n => n.yesSeats?.includes(n.nomineeSeat)) },
+    { id: 'exact', text: 'Exactly enough votes, not one more', hit: ({ noms }) => noms.some(n => n.highscore && yes(n) === n.highscore) },
+    { id: 'tie', text: 'A tie on the block', hit: ({ noms, phases }) => byPhase(noms, phases).some(day => day.some((b, j) => day.slice(0, j).some(a => yes(a) >= (a.highscore || Infinity) && yes(b) === yes(a)))) },
+    { id: 'busy', text: '4+ nominations in one day', hit: ({ noms, phases }) => byPhase(noms, phases).some(day => day.length >= 4) },
+    { id: 'twice', text: 'Same player nominated twice', hit: ({ noms }) => { const seen = new Set(); return noms.some(n => { const k = n.seatNames?.[n.nomineeSeat] ?? `#${n.nomineeSeat}`; if (seen.has(k)) return true; seen.add(k); return false; }); } },
+    { id: 'landslide', text: 'Everyone votes yes', hit: ({ noms }) => noms.some(n => { const seated = Object.keys(n.seatNames ?? {}).length; return seated > 2 && yes(n) >= seated; }) },
+    { id: 'ghost', text: 'A dead player uses their vote', hit: ({ events }) => events.some(e => e.type === 'ghostvote') },
+    { id: 'revive', text: 'Someone comes back to life', hit: ({ events }) => events.some(e => e.type === 'revive') },
+    { id: 'double', text: 'Two deaths in one phase', hit: ({ events, phases }) => byPhase(events.filter(e => e.type === 'death'), phases).some(g => g.length >= 2) },
+    { id: 'quiet', text: 'A day with no nominations', hit: ({ noms, events }) => {
+      const ph = events.filter(e => e.type === 'phase').sort((a, b) => a.ts - b.ts);
+      return ph.some((p, i) => /^Day/.test(p.label ?? '') && ph[i + 1] && !noms.some(n => n.ts >= p.ts && n.ts < ph[i + 1].ts));
+    } },
+    { id: 'evil', text: 'Evil wins', hit: ({ events }) => events.some(e => e.type === 'end' && e.isEvilWin) },
+    { id: 'good', text: 'Good wins', hit: ({ events }) => events.some(e => e.type === 'end' && e.isEvilWin === false) },
+  ];
+})();
+const BINGO_KEY = 'botcFunBingo';
+let bingoCard = (() => { try { return JSON.parse(localStorage.getItem(BINGO_KEY) || 'null'); } catch { return null; } })();
+function dealBingo() {
+  const pool = [...BINGO_SQUARES];
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const ids = pool.slice(0, 8).map(s => s.id);
+  ids.splice(4, 0, 'free');
+  bingoCard = { ids, gameId: currentGameInfo().gameId };
+  try { localStorage.setItem(BINGO_KEY, JSON.stringify(bingoCard)); } catch { /* storage full or blocked */ }
+}
+function renderBingo() {
+  const el = document.getElementById('fun-bingo');
+  if (!el || document.getElementById('fun-tricks')?.hidden) return;
+  const { gameId, gameStartTs } = currentGameInfo();
+  if (!bingoCard || (gameId && bingoCard.gameId && bingoCard.gameId !== gameId)) dealBingo();
+  const since = gameStartTs ?? 0;
+  const events = fullTimeline.filter(e => (e.ts ?? 0) >= since);
+  const phases = events.filter(e => e.type === 'phase').map(e => e.ts).sort((a, b) => a - b);
+  const noms = allNominations.filter(n => (n.ts ?? 0) >= since);
+  const ctx = { noms, events, phases };
+  const cells = bingoCard.ids.map(id => {
+    if (id === 'free') return { text: 'Free square', hit: true, free: true };
+    const sq = BINGO_SQUARES.find(s => s.id === id);
+    let hit = false;
+    try { hit = !!sq?.hit(ctx); } catch { /* malformed history entry */ }
+    return { text: sq?.text ?? '?', hit };
+  });
+  const lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  const bingo = lines.filter(l => l.every(i => cells[i].hit)).length;
+  el.innerHTML = cells.map(c => `<div class="fun-bingo-cell${c.hit ? ' hit' : ''}${c.free ? ' free' : ''}">${esc(c.text)}</div>`).join('')
+    + (bingo ? `<div class="fun-bingo-line">BINGO!${bingo > 1 ? ` ×${bingo}` : ''}</div>` : '');
+}
+
+function wireFunPanel() {
+  const panel = document.getElementById('fun-tricks');
+  if (!panel) return;
+  panel.querySelectorAll('[data-fun]').forEach(btn => {
+    btn.addEventListener('click', () => sendBg({ type: 'FUN', kind: btn.dataset.fun }));
+    btn.dataset.tip = btn.title;
+  });
+  document.getElementById('fun-buzzer-arm')?.addEventListener('click', () => {
+    buzzerArmedAt = Date.now();
+    renderBuzzer();
+  });
+  document.getElementById('fun-bingo-new')?.addEventListener('click', () => { dealBingo(); renderBingo(); });
+  panel.addEventListener('toggle', () => { if (panel.open) { updateFunPanel(); renderBingo(); } });
+}
+wireFunPanel();
+
 // ── Vote plan (player) ──
 // The bridge flips our hand when the clock hand points at us, one tick before
 // our vote locks (see the vote plan in page-bridge.js); this only arms it and
@@ -9986,12 +10133,13 @@ chrome.runtime.onMessage.addListener((message) => {
         }
       }
       renderState(payload.data); patchTimelineNames(); materializeStatusChips(); renderTimeline(); renderNotesGrid(); refreshPlayerTimeline(); renderReveal();
+      updateFunPanel(); renderBingo();
       if (nameMapGrew) { renderNominations(); renderChats(); renderMessages(); refreshPlayerTimeline(); }
       archiveMatch();
     }
     else if (payload.type === 'WS_RECV' || payload.type === 'WS_SEND') { appendWsEvent(payload); }
     else if (payload.type === 'CONN') { applyConn(payload.data); }
-    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); updateCarouselButton(); updateMarkTeaseButton(); }
+    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); updateCarouselButton(); updateMarkTeaseButton(); updateFunPanel(); }
     else if (payload.type === 'STALE_BRIDGE') { showStaleBridgeBanner(); }
     return;
   }
@@ -10001,6 +10149,7 @@ chrome.runtime.onMessage.addListener((message) => {
   }
   if (message.type === 'TIMELINE_EVENTS') {
     addTimelineEvents(message.events ?? []);
+    renderBingo();
     renderNotesGrid();
     refreshPlayerTimeline();
     renderReveal();
@@ -10022,6 +10171,7 @@ chrome.runtime.onMessage.addListener((message) => {
     const isShutUp = nom && nom.nominatorSeat === nom.nomineeSeat && nom.seatNames?.[nom.nomineeSeat] == null;
     if (isNew && !isShutUp && playerActionMode === null) setPlayerActionMode('nominate');
     renderNominations();
+    renderBingo();
     refreshPlayerTimeline();
     // Limit flags are baked into the seat markup, so they only pick up a new
     // nomination on a re-render

@@ -4463,3 +4463,27 @@ tr:hover .pin-hl-btn, .pin-hl-btn:focus-visible { opacity: 0.55; }
 .rv-bluff .mh-tok { width: 60px; height: 60px; }
 .rv-actions { display: grid; grid-template-columns: 2fr 1fr; align-items: stretch; gap: 8px; width: 100%; }
 .rv-actions .btn { height: 44px; font-size: 14px; }
+
+/* ── Table tricks (fun) ── */
+#fun-tricks { margin: 8px auto 0; max-width: 620px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+#fun-tricks[hidden] { display: none; }
+#fun-tricks > summary { cursor: pointer; padding: 6px 10px; font-size: 12px; color: var(--text2); list-style: none; user-select: none; }
+#fun-tricks > summary::before { content: '▸ '; color: var(--muted); }
+#fun-tricks[open] > summary::before { content: '▾ '; }
+.fun-sub { color: var(--muted); font-size: 11px; font-weight: normal; }
+.fun-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 0 10px; }
+.fun-grid .btn { justify-content: center; white-space: nowrap; }
+.fun-status { min-height: 16px; padding: 4px 10px 0; font-size: 11px; color: var(--accent-text); }
+.fun-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 10px 10px; }
+.fun-box { border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); padding: 6px 8px; min-width: 0; }
+.fun-box-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; color: var(--text2); margin-bottom: 4px; }
+.fun-buzzer-list { margin: 0; padding-left: 20px; font-size: 12px; color: var(--text); min-height: 18px; }
+.fun-buzzer-list li { font-variant-numeric: tabular-nums; }
+.fun-buzzer-list li:first-child { color: var(--accent-text); font-weight: 600; }
+.fun-buzzer-empty { color: var(--muted); list-style: none; margin-left: -20px; }
+.fun-bingo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.fun-bingo-cell { font-size: 10.5px; line-height: 1.25; padding: 5px 4px; min-height: 42px; display: flex; align-items: center; justify-content: center; text-align: center; border-radius: 4px; background: var(--surface-2); color: var(--text2); }
+.fun-bingo-cell.hit { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+.fun-bingo-cell.free { color: var(--muted); font-style: italic; }
+.fun-bingo-line { grid-column: 1 / -1; text-align: center; font-size: 12px; color: var(--accent-text); font-weight: 600; padding-top: 2px; }
+@container (max-width: 520px) { .fun-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fun-cols { grid-template-columns: 1fr; } }

@@ -129,6 +129,9 @@
       carousel: !!carousel,
       markTease: !!markTease,
       wheel: wheel && { status: wheel.status, target: wheel.target },
+      fun: fun && { kind: fun.kind, status: fun.status, info: fun.info },
+      // Why each table trick can't start now ('' = free to start).
+      funBlockers: (() => { const st = getStore(); return st ? Object.fromEntries(FUN_KINDS.map(k => [k, funBlocker(st, k)])) : null; })(),
     };
   };
 
@@ -410,7 +413,7 @@
     // An open nomination is overridden — closed the app's way (logged only if
     // it was counted) — but not one whose count is under way.
     const counting = v.isInProgress || (v.nomination && v.locked > 0 && v.locked <= n);
-    if (counting || wheel || carousel || markTease || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
+    if (counting || wheel || carousel || markTease || fun || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
     const prevType = v.nominationType ?? 'regular';
     if (v.nomination) closeNomination(store);
     await store.dispatch('players/addPlayer');
@@ -510,7 +513,7 @@
     if (wheel) { await wheelFinish(store); return; }
     const players = () => store.state.players?.players ?? [];
     const npcs = store.state.players?.npcs ?? [];
-    if (v.nomination || shutUp || carousel || markTease || players().length >= MAX_SEATS || npcs.some(r => r?.id === 'bigwig')) return;
+    if (v.nomination || shutUp || carousel || markTease || fun || players().length >= MAX_SEATS || npcs.some(r => r?.id === 'bigwig')) return;
     if (players().filter(p => p?.id != null).length < 2) return;
     const prevType = v.nominationType ?? 'regular';
     const prevSpeed = v.speed;
@@ -573,7 +576,7 @@
       return;
     }
     const n = seatCount(store);
-    if (n < 2 || store.state.vote?.nomination || wheel || shutUp || markTease) return;
+    if (n < 2 || store.state.vote?.nomination || wheel || shutUp || markTease || fun) return;
     carousel = { n, left: n, timer: null };
     carouselTick();
     postClock();
@@ -623,7 +626,7 @@
     if (markTease) { teaseEnd(store); return; }
     const players = store.state.players?.players ?? [];
     const n = players.length;
-    if (store.state.vote?.nomination || carousel || wheel || shutUp) return;
+    if (store.state.vote?.nomination || carousel || wheel || shutUp || fun) return;
     const occupied = players.flatMap((p, i) => (p?.id != null ? [i] : []));
     if (occupied.length < 2) return;
     const home = players.findIndex(p => p?.status?.includes?.('marked'));
@@ -636,11 +639,181 @@
     postClock();
   };
 
+  // ── Table tricks ──
+  // Short, harmless shows the whole table sees, each ending exactly where it
+  // started (Musical chairs aside, which is meant to leave a new seating).
+  // Only one runs at a time, never next to an open nomination (seat indices
+  // would shift under it), the Wheel, Shut up and listen, the Carousel, Mark
+  // tease or a hand trick. Clicking the running trick's button again stops
+  // it early and puts things back.
+  // Lives only in this page — a reload forgets a trick mid-way, so the seat,
+  // status or hand it was holding stays as it was at that moment.
+  const FUN_KINDS = ['chairs', 'teleport', 'ghost', 'bomb'];
+  let fun = null; // { kind, status, timers: Set, restore: async fn | null, info }
+
+  // The socket.io connection the app sends its own `message` frames on, and
+  // the prefix those frames carry ("42", or "42/namespace,"). Learnt from the
+  // app's outgoing traffic in the WebSocket hook below.
+  const sockOut = { ws: null, prefix: null };
+  const learnSocketFrame = (ws, data) => {
+    if (typeof data !== 'string') return;
+    const m = /^(42(?:\/[^,[]*,)?)\["message",/.exec(data);
+    if (m) { sockOut.ws = ws; sockOut.prefix = m[1]; }
+  };
+
+  // Puts a player's hand up or down for everyone. botc.app's storyteller
+  // client never sends its own castVote commits (only players send `vote`),
+  // but every client accepts a `vote` frame from a storyteller for any seat —
+  // so the frame goes out by hand, framed exactly like the app's own
+  // sendMessage('vote', [seat, value]), and the local store gets the same
+  // commit. Used by setHand (the hand tricks below), only before the count.
+  const sendVote = (store, seat, value) => {
+    const { ws, prefix } = sockOut;
+    if (!ws || ws.readyState !== 1 || !prefix) return false;
+    store.commit('vote/castVote', { index: seat, value });
+    ws.send(prefix + JSON.stringify(['message', 'vote', [seat, value]]));
+    return true;
+  };
+
+  const occupiedSeats = (store) => (store.state.players?.players ?? []).flatMap((p, i) => (p?.id != null ? [i] : []));
+  const pickRandom = (xs) => xs[Math.floor(Math.random() * xs.length)];
+  const statusWith = (p, flag, on) => {
+    const s = (p?.status ?? []).filter(x => x !== flag);
+    return on ? [...s, flag] : s;
+  };
+  const setFlag = (store, seat, flag, on) => {
+    const p = store.state.players?.players?.[seat];
+    if (!p || !!p.status?.includes?.(flag) === on) return;
+    store.commit('players/updatePlayer', { player: p, property: 'status', value: statusWith(p, flag, on) });
+  };
+
+  const funLater = (fn, ms) => {
+    const id = setTimeout(() => {
+      fun?.timers.delete(id);
+      const store = getStore();
+      if (store && fun) Promise.resolve(fn(store)).catch(() => funEnd(false));
+    }, ms);
+    fun.timers.add(id);
+  };
+
+  // restore = false when the table moved under the trick (seats added or
+  // removed, a nomination opened by hand): then nothing is put back, since it
+  // would land on the wrong players.
+  const funEnd = async (restore = true) => {
+    const f = fun;
+    if (!f) return;
+    fun = null;
+    f.timers.forEach(clearTimeout);
+    const store = getStore();
+    try {
+      if (store && restore && f.restore) await f.restore(store);
+    } finally {
+      postClock();
+    }
+  };
+
+  // Why a trick can't start right now ('' = it can).
+  const funBlocker = (store, kind) => {
+    const v = store.state.vote;
+    const occupied = occupiedSeats(store).length;
+    if (!store.getters?.['user/isStoryteller']) return 'storyteller only';
+    if (wheel || shutUp || carousel || markTease || handFx) return 'another trick is on';
+    if (v.nomination) return 'nomination open';
+    if (kind === 'chairs' && store.state.game?.isRunning) return 'game running';
+    if (kind !== 'bomb' && occupied < 2) return 'too few players';
+    return '';
+  };
+
+  const handleFun = async (kind) => {
+    const store = getStore();
+    if (!store?.state?.vote) return;
+    if (fun) {
+      const same = fun.kind === kind || kind === 'stop';
+      await funEnd(true);
+      if (same) return;
+    }
+    if (!FUN_KINDS.includes(kind) || funBlocker(store, kind)) return;
+    fun = { kind, status: 'running', timers: new Set(), restore: null, info: null };
+    const players = () => store.state.players?.players ?? [];
+    const n = seatCount(store);
+    // Seats added or removed mid-trick: stop without putting anything back.
+    const sameTable = () => seatCount(store) === n;
+
+    if (kind === 'chairs') {
+      // Before the game: a few visible reshuffles, the last one stays.
+      let left = 8;
+      const step = async (s) => {
+        if (!sameTable() || s.state.game?.isRunning || s.state.vote.nomination) { await funEnd(false); return; }
+        const order = [...Array(n).keys()];
+        for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+        await s.dispatch('players/movePlayers', order);
+        if (--left <= 0) { await funEnd(false); return; }
+        funLater(step, left > 2 ? 350 : 700);
+      };
+      funLater(step, 100);
+    }
+
+    if (kind === 'teleport') {
+      // Two random players trade seats, and trade back 5 s later.
+      const occ = occupiedSeats(store);
+      const a = pickRandom(occ);
+      const b = pickRandom(occ.filter(x => x !== a));
+      const idA = players()[a].id;
+      const idB = players()[b].id;
+      const swapOrder = () => { const o = [...Array(n).keys()]; [o[a], o[b]] = [o[b], o[a]]; return o; };
+      fun.info = { seats: [a, b] };
+      fun.restore = async (s) => {
+        const p = s.state.players?.players ?? [];
+        if (sameTable() && !s.state.vote.nomination && p[a]?.id === idB && p[b]?.id === idA) await s.dispatch('players/movePlayers', swapOrder());
+      };
+      await store.dispatch('players/movePlayers', swapOrder());
+      funLater(() => funEnd(true), 5000);
+    }
+
+    if (kind === 'ghost') {
+      // A living player's death shroud flickers for a second or so. A plain
+      // status commit adds no death to the game's history (only the app's
+      // own token menu does that), and it always ends alive.
+      const living = occupiedSeats(store).filter(i => !players()[i]?.status?.includes?.('dead'));
+      if (!living.length) { fun = null; return; }
+      const seat = pickRandom(living);
+      const id = players()[seat].id;
+      fun.info = { seat };
+      fun.restore = async (s) => { if (s.state.players?.players?.[seat]?.id === id) setFlag(s, seat, 'dead', false); };
+      let flips = 0;
+      const beats = [140, 220, 120, 300, 160, 450];
+      const step = async (s) => {
+        if (s.state.players?.players?.[seat]?.id !== id) { await funEnd(false); return; }
+        flips++;
+        setFlag(s, seat, 'dead', flips % 2 === 1);
+        if (flips >= beats.length) { await funEnd(); return; }
+        funLater(step, beats[flips]);
+      };
+      funLater(step, 100);
+    }
+
+    if (kind === 'bomb') {
+      // The day timer becomes a 10 s bomb, "goes off", then the real timer is back.
+      const t = store.state.session?.timer ?? {};
+      const prev = { expiration: t.expiration ?? 0, title: t.title ?? '', isPausedDuringVotes: !!t.isPausedDuringVotes, paused: t.paused ?? 0 };
+      const setTimer = (s, x) => { s.commit('session/setTimer', x); debouncedSend(); };
+      fun.restore = async (s) => setTimer(s, prev);
+      setTimer(store, { expiration: Date.now() + 10000, title: '💣 Bomb', isPausedDuringVotes: false, paused: 0 });
+      funLater((s) => {
+        fun.status = 'boom';
+        setTimer(s, { expiration: Date.now() + 4000, title: '💥 Boom! …just kidding', isPausedDuringVotes: false, paused: 0 });
+        funLater(() => funEnd(true), 4000);
+      }, 10200);
+    }
+
+    postClock();
+  };
+
   // ── Hands (storyteller) ──
   // Until the count starts, hands are only a show of intent: nothing counts
   // before the clock locks a seat. So while a nomination is open and not yet
-  // being counted, the storyteller can move hands too — botc.app sends each
-  // change to everyone as a `vote` frame, like a player clicking their own.
+  // being counted, the storyteller can move hands too — each change goes to
+  // everyone as a storyteller `vote` frame (see setHand).
   const handsFree = (v) => Array.isArray(v?.nomination) && !v.isInProgress && (v.locked ?? 0) <= 0 && v.locked !== -1;
   const handOf = (v, seat) => Number(v.votes?.[seat]) || 0;
   // Seats whose hand can go up: someone sits there, and a dead player still
@@ -653,7 +826,10 @@
     const nomineeIsTraveller = players[v.nomination?.[1]]?.role?.team === 'traveller';
     return !(p.status?.includes?.('voteless') && !nomineeIsTraveller);
   };
-  const setHand = (store, seat, value) => store.commit('vote/castVote', { index: seat, value });
+  // A storyteller's castVote commit stays on their own screen (botc.app only
+  // sends a player's own hand), so it goes out as a storyteller `vote` frame,
+  // which every client accepts for any seat (sendVote above).
+  const setHand = (store, seat, value) => { if (!sendVote(store, seat, value)) store.commit('vote/castVote', { index: seat, value }); };
 
   // Hand tricks: a few seconds of moving hands, then each one goes back to
   // what it was — unless its player moved it in the meantime, which wins.
@@ -1405,6 +1581,9 @@
     if (event.data?.type === 'WHEEL') {
       handleWheel().catch(() => { /* page not ready or store unavailable */ });
     }
+    if (event.data?.type === 'FUN') {
+      handleFun(String(event.data.kind ?? '')).catch(() => { fun = null; postClock(); });
+    }
     if (event.data?.type === 'VOTE_DRIVE') {
       try { handleVoteDrive(event.data); } catch { /* page not ready or store unavailable */ }
     }
@@ -1654,6 +1833,7 @@
       let parsed;
       try { parsed = JSON.parse(data); } catch { parsed = data; }
       post({ type: 'WS_SEND', url, data: parsed });
+      learnSocketFrame(ws, data);
       return _send(data);
     };
 
