@@ -127,6 +127,7 @@
       shutUp: !!shutUp,
       handFx: handFx?.kind ?? null,
       carousel: !!carousel,
+      markTease: !!markTease,
       wheel: wheel && { status: wheel.status, target: wheel.target },
     };
   };
@@ -409,7 +410,7 @@
     // An open nomination is overridden — closed the app's way (logged only if
     // it was counted) — but not one whose count is under way.
     const counting = v.isInProgress || (v.nomination && v.locked > 0 && v.locked <= n);
-    if (counting || wheel || carousel || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
+    if (counting || wheel || carousel || markTease || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
     const prevType = v.nominationType ?? 'regular';
     if (v.nomination) closeNomination(store);
     await store.dispatch('players/addPlayer');
@@ -509,7 +510,7 @@
     if (wheel) { await wheelFinish(store); return; }
     const players = () => store.state.players?.players ?? [];
     const npcs = store.state.players?.npcs ?? [];
-    if (v.nomination || shutUp || carousel || players().length >= MAX_SEATS || npcs.some(r => r?.id === 'bigwig')) return;
+    if (v.nomination || shutUp || carousel || markTease || players().length >= MAX_SEATS || npcs.some(r => r?.id === 'bigwig')) return;
     if (players().filter(p => p?.id != null).length < 2) return;
     const prevType = v.nominationType ?? 'regular';
     const prevSpeed = v.speed;
@@ -572,9 +573,66 @@
       return;
     }
     const n = seatCount(store);
-    if (n < 2 || store.state.vote?.nomination || wheel || shutUp) return;
+    if (n < 2 || store.state.vote?.nomination || wheel || shutUp || markTease) return;
     carousel = { n, left: n, timer: null };
     carouselTick();
+    postClock();
+  };
+
+  // ── Mark tease ──
+  // The execution mark travels round the circle seat by seat — one and a half
+  // laps, slowing down — then goes back to whoever really has it, or to
+  // nobody. Moved the same way as the panel's Mark mode: the seat's status.
+  // Only between nominations (a closing nomination is what marks someone);
+  // stops and puts the mark back if one opens or a seat comes or goes.
+  const TEASE_FAST_MS = 120;
+  const TEASE_SLOW_MS = 650;
+  let markTease = null; // { home, at, n, seats, step, timer }
+  const setMarked = (store, seat, on) => {
+    const player = store.state.players?.players?.[seat];
+    if (!player) return;
+    const status = (player.status ?? []).filter(x => x !== 'marked');
+    if (on === (player.status ?? []).includes('marked')) return;
+    store.commit('players/updatePlayer', { player, property: 'status', value: on ? [...status, 'marked'] : status });
+  };
+  const teaseEnd = (store) => {
+    const t = markTease;
+    if (!t) return;
+    markTease = null;
+    clearTimeout(t.timer);
+    if (seatCount(store) === t.n) {
+      if (t.at >= 0 && t.at !== t.home) setMarked(store, t.at, false);
+      if (t.home >= 0) setMarked(store, t.home, true);
+    }
+    postClock();
+  };
+  const teaseTick = () => {
+    const store = getStore();
+    const t = markTease;
+    if (!store || !t) return;
+    if (store.state.vote?.nomination || seatCount(store) !== t.n || t.step >= t.seats.length) { teaseEnd(store); return; }
+    if (t.at >= 0) setMarked(store, t.at, false);
+    t.at = t.seats[t.step++];
+    setMarked(store, t.at, true);
+    const delay = TEASE_FAST_MS + (TEASE_SLOW_MS - TEASE_FAST_MS) * (t.step / t.seats.length) ** 2;
+    t.timer = setTimeout(teaseTick, Math.round(delay));
+  };
+  const handleMarkTease = () => {
+    const store = getStore();
+    if (!store) return;
+    if (markTease) { teaseEnd(store); return; }
+    const players = store.state.players?.players ?? [];
+    const n = players.length;
+    if (store.state.vote?.nomination || carousel || wheel || shutUp) return;
+    const occupied = players.flatMap((p, i) => (p?.id != null ? [i] : []));
+    if (occupied.length < 2) return;
+    const home = players.findIndex(p => p?.status?.includes?.('marked'));
+    // From the seat after the marked one (or the top), one and a half laps.
+    const from = occupied.findIndex(i => i > home);
+    const lap = [...occupied.slice(Math.max(0, from)), ...occupied.slice(0, Math.max(0, from))];
+    const seats = [...lap, ...lap.slice(0, Math.ceil(lap.length / 2))];
+    markTease = { home, at: home, n, seats, step: 0, timer: null };
+    teaseTick();
     postClock();
   };
 
@@ -1337,6 +1395,9 @@
     }
     if (event.data?.type === 'SHUT_UP') {
       handleShutUp().catch(() => { /* page not ready or store unavailable */ });
+    }
+    if (event.data?.type === 'MARK_TEASE') {
+      try { handleMarkTease(); } catch { /* page not ready or store unavailable */ }
     }
     if (event.data?.type === 'CAROUSEL') {
       try { handleCarousel(); } catch { /* page not ready or store unavailable */ }

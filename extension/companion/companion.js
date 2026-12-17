@@ -5217,6 +5217,7 @@ function initSignalPanel() {
   document.getElementById('players-shut-up-btn')?.addEventListener('click', () => sendBg({ type: 'SHUT_UP' }));
   document.getElementById('players-wheel-btn')?.addEventListener('click', () => sendBg({ type: 'WHEEL' }));
   document.getElementById('players-carousel-btn')?.addEventListener('click', () => sendBg({ type: 'CAROUSEL' }));
+  document.getElementById('players-mark-tease-btn')?.addEventListener('click', () => sendBg({ type: 'MARK_TEASE' }));
 
   document.getElementById('players-nominate-btn')?.addEventListener('click', () => setPlayerActionMode('nominate'));
   document.getElementById('players-swap-btn')?.addEventListener('click', () => setPlayerActionMode('swap'));
@@ -7082,6 +7083,25 @@ function updateShutUpButton() {
     : 'Add an empty seat that nominates itself under nominee focus, so nobody has the floor. Click again to scrap it and put things back');
 }
 
+// Mark tease: on while the mark is travelling; click again to put it back now.
+function updateMarkTeaseButton() {
+  const btn = document.getElementById('players-mark-tease-btn');
+  if (!btn) return;
+  const on = !!voteClock?.markTease;
+  btn.classList.toggle('toggle-btn-active', on);
+  const why = !voteClock ? 'Not connected to botc.app'
+    : on ? ''
+    : (currentState?.players ?? []).filter(p => p.id != null).length < 2 ? 'Needs at least two players'
+    : voteClock.nomination ? 'Close the open nomination first'
+    : voteClock.carousel ? 'The carousel is running'
+    : voteClock.wheel ? 'The wheel of fortune is up'
+    : voteClock.shutUp ? 'Shut up and listen is on'
+    : '';
+  btn.disabled = !!why;
+  btn.title = why || (on ? 'Put the mark back now'
+    : 'The execution mark travels round the circle, then goes back to whoever really has it (or to nobody)');
+}
+
 // Carousel: on while the seats are going round; click again to finish the lap.
 function updateCarouselButton() {
   const btn = document.getElementById('players-carousel-btn');
@@ -7094,6 +7114,7 @@ function updateCarouselButton() {
     : voteClock.nomination ? 'Close the open nomination first'
     : voteClock.wheel ? 'The wheel of fortune is up'
     : voteClock.shutUp ? 'Shut up and listen is on'
+    : voteClock.markTease ? 'The mark tease is running'
     : '';
   btn.disabled = !!why;
   btn.title = why || (on ? 'Finish the lap now: everyone straight back to their own seat'
@@ -7376,6 +7397,7 @@ function renderPlayers() {
   updateShutUpButton();
   updateWheelButton();
   updateCarouselButton();
+  updateMarkTeaseButton();
   const table = document.getElementById('player-table');
   if (!table) return;
   const players = currentState?.players ?? [];
@@ -9969,7 +9991,7 @@ chrome.runtime.onMessage.addListener((message) => {
     }
     else if (payload.type === 'WS_RECV' || payload.type === 'WS_SEND') { appendWsEvent(payload); }
     else if (payload.type === 'CONN') { applyConn(payload.data); }
-    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); updateCarouselButton(); }
+    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); updateCarouselButton(); updateMarkTeaseButton(); }
     else if (payload.type === 'STALE_BRIDGE') { showStaleBridgeBanner(); }
     return;
   }
