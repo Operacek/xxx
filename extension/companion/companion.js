@@ -986,6 +986,14 @@ function collapseIndicators(messages) {
   return absorbed.size ? messages.filter(m => !absorbed.has(m)) : messages;
 }
 
+// Show: Traveller's arrival (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'arrival', order: 150, label: "🚉 Traveller's arrival", independent: true,
+  tip: 'While on: when a traveller joins the game, an empty seat drives round the circle to their seat, with "🧳" on the timer',
+  active: (shows) => !!shows.arrival?.auto,
+  click: () => sendShow('arrival', { value: !voteClock?.shows?.arrival?.auto }),
+});
+
 function renderMessages() {
   messageFilter.render();
   const list = document.getElementById('messages-log');

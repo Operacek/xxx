@@ -1434,6 +1434,37 @@
     postClock();
   };
 
+  // ── Show: Traveller's arrival ──
+  // When a traveller joins a running game, an empty seat "drives" them in:
+  // it comes round the circle to their seat and leaves, with "🧳" on the
+  // timer. Only while switched on in the panel, between nominations, and
+  // never over another show.
+  let arrivalAuto = true;
+  let arrivalSeen = null; // Set of "userId|roleId" (null until primed)
+  const ARRIVAL_STEP_MS = 260;
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!mutation.type.startsWith('players/') && !mutation.type.startsWith('game/')) return;
+    const players = store.state.players?.players ?? [];
+    const now = players.flatMap((p, seat) => (p?.id != null && p.role?.team === 'traveller' ? [{ seat, key: `${p.id}|${p.role.id}` }] : []));
+    if (!arrivalSeen) { arrivalSeen = new Set(now.map(x => x.key)); return; }
+    for (const x of now) {
+      if (arrivalSeen.has(x.key)) continue;
+      arrivalSeen.add(x.key);
+      if (!arrivalAuto || !showIsST(store) || showRun || !store.state.game?.isRunning) continue;
+      if (!showSeatsFree(store) || seatCount(store) >= MAX_SEATS) continue;
+      const n = seatCount(store);
+      showBegin(store, 'arrival', (s) => showDropEmpties(s, 1));
+      showRun.info = { seat: x.seat };
+      showTitle(store, tr(`🧳 Here comes ${showName(store, x.seat)}…`, `🧳 Přijíždí ${showName(store, x.seat)}…`), 4000 + n * ARRIVAL_STEP_MS);
+      // The empty seat starts at the end and stops just after the traveller.
+      const end = showWalkEmpty(Array(Math.max(0, n - x.seat - 1)).fill(-1), ARRIVAL_STEP_MS);
+      showLater((s) => showGong(s), end);
+      showLater(() => showEnd(), end + 1500);
+    }
+  });
+  SHOW_STATE.arrival = () => ({ auto: arrivalAuto });
+  SHOWS.arrival = ({ value }) => { arrivalAuto = !!value; postClock(); };
+
   const readStorage = () => {
     const raw = {};
     for (const key of STORAGE_KEYS) {
