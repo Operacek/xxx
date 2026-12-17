@@ -138,7 +138,8 @@
   const DRIVE_MIN_MS = 250;
   const DRIVE_MAX_MS = 5000;
   // baseSpeed: the speed before Speed up / Slow down started drifting it.
-  const drive = { active: false, pattern: 'steady', speed: null, baseSpeed: null, timerId: null };
+  // faked: the Fake finish pattern has already swung back once this count.
+  const drive = { active: false, pattern: 'steady', speed: null, baseSpeed: null, timerId: null, faked: false };
   const clampMs = (ms) => Math.round(Math.min(DRIVE_MAX_MS, Math.max(DRIVE_MIN_MS, ms)));
   const seatCount = (store) => store.state.players?.players?.length ?? 0;
   const postClock = () => post({ type: 'VOTE_CLOCK', data: voteClockOf() });
@@ -265,6 +266,11 @@
       case 'stutter':
         // Random gaps, but the swing itself stays at the set speed.
         return clampMs(DRIVE_MIN_MS + Math.random() * 2750);
+      case 'fakeout':
+        // Rests on the nominee as if the count were over (driveTick then swings it back).
+        return !drive.faked && store.state.vote.locked === seatCount(store)
+          ? clampMs(Math.max(2500, drive.speed * 2))
+          : drive.speed;
       default:
         return drive.speed;
     }
@@ -280,6 +286,15 @@
     }
     const n = seatCount(store);
     const locked = Math.max(v.locked, 0);
+    // Fake finish: after resting on the nominee, once per count the hand swings back two seats and counts
+    // them again. Like Wobble, the seats it goes back over are unlocked, so
+    // those players get to change their hands a second time.
+    if (drive.pattern === 'fakeout' && !drive.faked && locked === n && n > 2) {
+      drive.faked = true;
+      lockTo(store, n - 2);
+      driveSchedule(store, nextDelay(store));
+      return;
+    }
     // Wobble: now and then the hand slips back a seat, unlocking it again.
     const next = drive.pattern === 'wobble' && locked > 1 && Math.random() < 0.3 ? locked - 1 : locked + 1;
     lockTo(store, next);
@@ -394,6 +409,7 @@
         if (v.isInProgress) return; // already running: patterns and speed take over instead
         if (msg.pattern) drive.pattern = msg.pattern;
         drive.active = true;
+        drive.faked = false;
         drive.baseSpeed ??= drive.speed;
         if (!v.isInProgress) {
           // Same openings as the app's Start (hand on the nominee, a beat, go)
@@ -407,6 +423,7 @@
         break;
       }
       case 'pattern':
+        if (!drive.active) drive.faked = false; // taking over a count the app started
         drive.pattern = msg.pattern;
         drive.baseSpeed ??= drive.speed;
         if (v.isInProgress && !drive.active) { drive.active = true; driveSchedule(store, drive.speed); }
@@ -452,6 +469,7 @@
       case 'reset':
         // The app's Reset: clock off, hand home, count over.
         drive.active = false;
+        drive.faked = false;
         store.commit('vote/setVoteTimer');
         lockTo(store, 0);
         store.commit('vote/setSelectedPlayer', -1);
