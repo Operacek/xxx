@@ -8162,6 +8162,15 @@ let nightSteps = {};
 let nightStepExpanded = null; // stepKey the storyteller opened by hand (null → the active step)
 const NIGHT_STEPS_KEY = 'botc-companion-night-steps';
 
+// Show: Travellers (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'travellers', order: 50, label: '🧳 Travellers',
+  tip: 'While on: a traveller joining the game gets a gong and a public welcome, and an exile puts "🧳 Exile: …" on the timer until it closes',
+  active: (shows) => !!shows.travellers?.auto,
+  independent: true,
+  click: () => sendShow('travellers', { value: !voteClock?.shows?.travellers?.auto }),
+});
+
 function loadNightSteps() {
   try {
     const s = JSON.parse(localStorage.getItem(NIGHT_STEPS_KEY) || '{}');

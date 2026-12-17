@@ -1471,6 +1471,50 @@
       .filter(Boolean);
   };
 
+  // ── Show: Travellers ──
+  // A traveller joining a running game gets a gong and a public welcome with
+  // their (public) character. An exile — a nomination of a traveller — puts
+  // "🧳 Exile: …" on the timer until the nomination closes. Both only while
+  // switched on in the panel, and never over another show.
+  let travAuto = true;
+  let travSeen = null; // Set of "userId|roleId" already greeted (null until primed)
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!travAuto || !showIsST(store)) return;
+    if (mutation.type.startsWith('players/') || mutation.type.startsWith('game/')) {
+      const players = store.state.players?.players ?? [];
+      const now = players.flatMap((p, seat) => (p?.id != null && p.role?.team === 'traveller' ? [{ seat, key: `${p.id}|${p.role.id}`, role: p.role.name ?? p.role.id }] : []));
+      if (!travSeen) { travSeen = new Set(now.map(x => x.key)); return; }
+      for (const x of now) {
+        if (travSeen.has(x.key)) continue;
+        travSeen.add(x.key);
+        if (!store.state.game?.isRunning) continue;
+        showGong(store);
+        showSay(tr(`🧳 A traveller arrives: ${showName(store, x.seat)} as the ${x.role}.`,
+          `🧳 Přichází cestovatel: ${showName(store, x.seat)} jako ${x.role}.`));
+      }
+    }
+    if (mutation.type.startsWith('vote/')) {
+      const nom = store.state.vote?.nomination;
+      const nominee = Array.isArray(nom) ? store.state.players?.players?.[nom[1]] : null;
+      if (nominee?.role?.team === 'traveller' && !showRun) {
+        showBegin(store, 'exile');
+        showRun.info = { seat: nom[1] };
+        showGong(store);
+        const prev = showRun.prevTimer;
+        showSetTimer(store, { ...prev, title: tr(`🧳 Exile: ${showName(store, nom[1])}`, `🧳 Vyhnání: ${showName(store, nom[1])}`),
+          expiration: prev.expiration > Date.now() ? prev.expiration : Date.now() + 5 * 60 * 1000 });
+      } else if (showRun?.kind === 'exile' && (!Array.isArray(nom) || nom[1] !== showRun.info?.seat)) {
+        showEnd();
+      }
+    }
+  });
+  SHOW_STATE.travellers = () => ({ auto: travAuto });
+  SHOWS.travellers = ({ value }) => {
+    travAuto = !!value;
+    if (!travAuto && showRun?.kind === 'exile') showEnd();
+    postClock();
+  };
+
   // Returns [{id, name, team}] from the script sheet in the DOM
   const scrapeScriptRoles = () => {
     return [...document.querySelectorAll('li[class*="team-"][class*="role-"]')]
