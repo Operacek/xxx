@@ -1535,6 +1535,14 @@ function roundClasses(cols, i) {
   return (i === 0 || roundOfCol(cols[i - 1]) !== r ? ' epoch-start' : '') + (r % 2 === 1 ? ' round-alt' : '');
 }
 
+// Show: Nomination guard (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'guard', order: 200, label: '⚠️ Nomination guard', independent: true,
+  tip: 'While on: when someone nominates twice in a day, is nominated twice, or nominates while dead, the timer title tells the table (exiles aside)',
+  active: (shows) => !!shows.guard?.auto,
+  click: () => sendShow('guard', { value: !voteClock?.shows?.guard?.auto }),
+});
+
 function columnForPhase(phase) {
   return getNotesColumns().find(c => c.phases.includes(phase)) ?? null;
 }

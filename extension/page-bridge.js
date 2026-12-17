@@ -2072,6 +2072,43 @@
 
   // ── Initial state — wait for grimoire to render ───────────────────────────
 
+  // ── Show: Nomination guard ──
+  // Each player may nominate once a day and be nominated once a day, and the
+  // dead can't nominate. When a nomination breaks one of these, the timer
+  // title says so to the table for a few seconds (the storyteller decides
+  // what happens). Exiles of travellers are exempt. Only while switched on.
+  let guardAuto = true;
+  let guardDay = null; // { key, nominators: Set, nominees: Set } of userIds today
+  let guardLast = null;
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!guardAuto || mutation.type !== 'vote/nomination' || !showIsST(store)) return;
+    const nom = store.state.vote?.nomination;
+    if (!Array.isArray(nom) || !store.state.game?.isRunning || store.getters['game/isNight']) return;
+    const key = nom.join('>');
+    if (guardLast === key) return;
+    guardLast = key;
+    const players = store.state.players?.players ?? [];
+    const [a, b] = nom;
+    const by = players[a];
+    const on = players[b];
+    if (by?.id == null || on?.id == null || a === b || on.role?.team === 'traveller') return;
+    const day = `${guardGameKey(store)}|${store.state.game.phase}`;
+    if (guardDay?.key !== day) guardDay = { key: day, nominators: new Set(), nominees: new Set() };
+    const issues = [];
+    if (by.status?.includes?.('dead')) issues.push(tr(`${showName(store, a)} is dead and can't nominate`, `${showName(store, a)} je mrtvý/á a nemůže nominovat`));
+    else if (guardDay.nominators.has(String(by.id))) issues.push(tr(`${showName(store, a)} has already nominated today`, `${showName(store, a)} už dnes nominoval/a`));
+    if (guardDay.nominees.has(String(on.id))) issues.push(tr(`${showName(store, b)} has already been nominated today`, `${showName(store, b)} už dnes byl/a nominován/a`));
+    guardDay.nominators.add(String(by.id));
+    guardDay.nominees.add(String(on.id));
+    if (!issues.length || showRun) return;
+    showBegin(store, 'guard');
+    showTitle(store, `⚠️ ${issues.join(' · ')}`, 8000);
+    showLater(() => showEnd(), 6500);
+  });
+  const guardGameKey = (store) => [...(store.state.game?.history ?? [])].reverse().find(h => h.type === 'start')?.id ?? '';
+  SHOW_STATE.guard = () => ({ auto: guardAuto });
+  SHOWS.guard = ({ value }) => { guardAuto = !!value; postClock(); };
+
   const sendState = () => { if (onPlayPage()) post({ type: 'STATE', data: buildState() }); };
 
   const waitForGrimoire = () => {
