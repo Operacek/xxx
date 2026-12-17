@@ -2995,6 +2995,44 @@ function renameNoteRow(owner, labelEl) {
   input.addEventListener('blur', () => finish(true));
 }
 
+// Show: Teensyville script (see "Storyteller shows" in page-bridge.js): a
+// random script for 5–6 players — 6 Townsfolk, 2 Outsiders, 2 Minions,
+// 1 Demon from the base three and the Carousel — at the chosen difficulty,
+// loaded for everyone like Draw a script. Before the game only.
+const TEENSY_COUNTS = { townsfolk: 6, outsider: 2, minion: 2, demon: 1 };
+const TEENSY_LEVELS = { any: [1, 5], easy: [1, 2.4], medium: [2.4, 3.2], hard: [3.2, 5] };
+function teensyScript(level) {
+  const [lo, hi] = TEENSY_LEVELS[level] ?? TEENSY_LEVELS.any;
+  const pool = {};
+  for (const r of _roles()) if (TEENSY_COUNTS[r.team] && ['tb', 'bmr', 'snv', 'carousel'].includes(r.edition)) (pool[r.team] ??= []).push(r);
+  const draw = (xs, n) => [...xs].sort(() => Math.random() - 0.5).slice(0, n);
+  let best = null;
+  for (let i = 0; i < 300; i++) {
+    const rolesByTeam = Object.fromEntries(Object.entries(TEENSY_COUNTS).map(([team, n]) =>
+      [team, draw(pool[team] ?? [], n).map(r => ({ id: r.id, name: r.name, edition: r.edition }))]));
+    const score = scriptComplexity(rolesByTeam)?.score ?? 3;
+    const miss = score < lo ? lo - score : score > hi ? score - hi : 0;
+    if (!best || miss < best.miss) best = { rolesByTeam, score, miss };
+    if (!miss) break;
+  }
+  return { author: 'BOTC Tool', name: `Teensyville #${Math.floor(1000 + Math.random() * 9000)}`,
+    roles: Object.values(best.rolesByTeam).flat().map(r => ({ id: r.id })), score: best.score };
+}
+SHOW_BUTTONS.push({
+  id: 'teensy', order: 260, label: '🏘️ Teensyville script',
+  tip: 'Before the game: brews a random script for 5–6 players (6 Townsfolk, 2 Outsiders, 2 Minions, 1 Demon) at the chosen difficulty and loads it for everyone',
+  controls: '<select class="show-select" data-show-act="level" title="Difficulty, as the script library estimates it"><option value="any">Any</option><option value="easy" selected>Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>',
+  active: (shows) => shows.running === 'script' && shows.info?.from === 'teensy',
+  why: () => (currentState?.isRunning ? 'Only before the game starts' : ''),
+  click: () => {
+    const level = document.querySelector('[data-show="teensy"] [data-show-act="level"]')?.value ?? 'any';
+    const { score, ...script } = teensyScript(level);
+    const decoys = Array.from({ length: 5 }, () => `Teensyville #${Math.floor(1000 + Math.random() * 9000)}`);
+    sendShow('script', { script, decoys, from: 'teensy',
+      intro: showLang === 'cs' ? `🏘️ Stavím malou vesničku… (obtížnost ${score.toFixed(1)})` : `🏘️ Building a teensy town… (difficulty ${score.toFixed(1)})` });
+  },
+});
+
 function onNotesCellClick(e) {
   const cell = e.currentTarget;
   const chip = e.target.closest('.token-chip[data-idx]');
