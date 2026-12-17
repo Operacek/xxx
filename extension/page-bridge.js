@@ -125,6 +125,7 @@
       // been changed in botc.app's settings).
       drive: { active: drive.active, pattern: drive.pattern, speed: drive.active ? drive.speed : v.speed },
       shutUp: !!shutUp,
+      wheel: wheel && { status: wheel.status, target: wheel.target },
     };
   };
 
@@ -406,7 +407,7 @@
     // An open nomination is overridden — closed the app's way (logged only if
     // it was counted) — but not one whose count is under way.
     const counting = v.isInProgress || (v.nomination && v.locked > 0 && v.locked <= n);
-    if (counting || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
+    if (counting || wheel || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
     const prevType = v.nominationType ?? 'regular';
     if (v.nomination) closeNomination(store);
     await store.dispatch('players/addPlayer');
@@ -415,6 +416,121 @@
     shutUp = { seat, prevType };
     store.commit('vote/setNominationType', 'focus');
     store.dispatch('vote/nominatePlayer', [seat, seat]);
+    postClock();
+  };
+
+  // ── Wheel of fortune ──
+  // The vote clock as a spinner: an empty seat nominates itself (the same
+  // trick as Shut up and listen) and the hand sweeps round from it, slowing
+  // down, until it stops on a random player. A few seconds later the
+  // nomination is dropped unlogged, the nomination type and clock speed come
+  // back and the seat goes. Nobody is voting, so nothing that matters gets
+  // locked; should someone raise a hand anyway, the hand stops on them rather
+  // than locking it, so a dead player's ghost vote is never spent.
+  // Our timer sits in vote.voteTimer, so the app's Stop and Close cancel the
+  // wheel like they would their own clock (checkWheel then tidies up).
+  // One sweep, no laps: going past the empty seat again would end the count.
+  // Lives only in this page — a reload forgets it.
+  const WHEEL_FAST_MS = 250;
+  const WHEEL_SLOW_MS = 1200;
+  const WHEEL_HOLD_MS = 6000;
+  let wheel = null; // { seat, prevType, prevSpeed, offset, target, status: 'spinning' | 'landed', timerId }
+
+  const wheelOpen = (store, w) => {
+    const nom = store.state.vote?.nomination;
+    return Array.isArray(nom) && nom[0] === w.seat && nom[1] === w.seat;
+  };
+
+  const wheelSchedule = (store, fn, delay) => {
+    const id = setTimeout(fn, delay);
+    wheel.timerId = id;
+    store.commit('vote/setVoteTimer', id); // clears whatever timer was there
+  };
+
+  // Puts everything back; also runs when the app took the wheel's nomination
+  // or timer away.
+  const wheelFinish = async (store) => {
+    const w = wheel;
+    if (!w) return;
+    wheel = null;
+    const v = store.state.vote;
+    if (wheelOpen(store, w)) {
+      store.commit('vote/setVoteTimer');
+      if (v.isInProgress) store.commit('vote/toggleVoteInProgress', false);
+      store.commit('vote/nomination');
+    }
+    if (!v.nomination && v.nominationType !== w.prevType) store.commit('vote/setNominationType', w.prevType);
+    if (w.prevSpeed) store.commit('vote/setVotingSpeed', w.prevSpeed);
+    if (store.state.players?.players?.[w.seat]?.id === null) await store.dispatch('players/removePlayers', [w.seat]);
+    postClock();
+  };
+
+  const checkWheel = (store) => {
+    if (wheel && (!wheelOpen(store, wheel) || store.state.vote.voteTimer !== wheel.timerId)) {
+      wheelFinish(store).catch(() => { /* store unavailable */ });
+    }
+  };
+
+  const wheelLand = (store, seat) => {
+    Object.assign(wheel, { status: 'landed', target: seat });
+    store.commit('vote/toggleVoteInProgress', false);
+    wheelSchedule(store, () => { const s = getStore(); if (s) wheelFinish(s).catch(() => {}); }, WHEEL_HOLD_MS);
+    postClock();
+  };
+
+  function wheelTick() {
+    const store = getStore();
+    if (!store || !wheel) return;
+    const v = store.state.vote;
+    const n = seatCount(store);
+    const locked = Math.max(v.locked, 0);
+    // The next step locks the seat the hand points at now: a raised hand
+    // there wins the wheel instead.
+    const pointed = (wheel.seat + locked) % n;
+    if (locked >= 1 && Number(v.votes?.[pointed])) { wheelLand(store, pointed); return; }
+    const next = locked + 1;
+    lockTo(store, next);
+    if (next >= wheel.offset) { wheelLand(store, (wheel.seat + next) % n); return; }
+    // Ease out: full speed at first, crawling over the last few seats.
+    const delay = Math.round(WHEEL_FAST_MS + (WHEEL_SLOW_MS - WHEEL_FAST_MS) * (next / wheel.offset) ** 3);
+    if (Math.abs(delay - v.speed) > 40) broadcastSpeed(store, delay);
+    wheelSchedule(store, wheelTick, delay);
+  }
+
+  // Spins (or, while a wheel is up, scraps it). Not over an open nomination,
+  // with Shut up and listen on, with all 20 seats taken or with the Big Wig
+  // in play (it fixes the nomination type).
+  const handleWheel = async () => {
+    const store = getStore();
+    const v = store?.state?.vote;
+    if (!v) return;
+    if (wheel) { await wheelFinish(store); return; }
+    const players = () => store.state.players?.players ?? [];
+    const npcs = store.state.players?.npcs ?? [];
+    if (v.nomination || shutUp || players().length >= MAX_SEATS || npcs.some(r => r?.id === 'bigwig')) return;
+    if (players().filter(p => p?.id != null).length < 2) return;
+    const prevType = v.nominationType ?? 'regular';
+    const prevSpeed = v.speed;
+    await store.dispatch('players/addPlayer');
+    const seat = players().length - 1;
+    if (seat < 0 || players()[seat]?.id !== null) return;
+    const n = players().length;
+    const candidates = players().flatMap((p, i) => (i !== seat && p?.id != null ? [i] : []));
+    const target = candidates[Math.floor(Math.random() * candidates.length)];
+    if (prevType !== 'regular') store.commit('vote/setNominationType', 'regular');
+    await store.dispatch('vote/nominatePlayer', [seat, seat]);
+    const nom = store.state.vote.nomination;
+    if (!Array.isArray(nom) || nom[0] !== seat || nom[1] !== seat) {
+      // Didn't take: put the type back and drop the seat.
+      if (!store.state.vote.nomination && prevType !== 'regular') store.commit('vote/setNominationType', prevType);
+      if (players()[seat]?.id === null) await store.dispatch('players/removePlayers', [seat]);
+      return;
+    }
+    lockTo(store, 0);
+    store.commit('vote/setVotingSpeed', WHEEL_FAST_MS);
+    store.commit('vote/toggleVoteInProgress', true);
+    wheel = { seat, prevType, prevSpeed, offset: (target - seat + n) % n, target: null, status: 'spinning', timerId: null };
+    wheelSchedule(store, wheelTick, 1000);
     postClock();
   };
 
@@ -947,6 +1063,7 @@
       // rebuild per tick would be wasted work and lag the hand.
       if (mutation.type.startsWith('vote/')) {
         checkVotePlan(store);
+        checkWheel(store);
         post({ type: 'VOTE_CLOCK', data: voteClockOf() });
       }
       // Voice channels and text messages, as the app itself applied them. Same
@@ -1062,6 +1179,9 @@
     }
     if (event.data?.type === 'SHUT_UP') {
       handleShutUp().catch(() => { /* page not ready or store unavailable */ });
+    }
+    if (event.data?.type === 'WHEEL') {
+      handleWheel().catch(() => { /* page not ready or store unavailable */ });
     }
     if (event.data?.type === 'VOTE_DRIVE') {
       try { handleVoteDrive(event.data); } catch { /* page not ready or store unavailable */ }
