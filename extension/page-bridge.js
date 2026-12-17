@@ -125,6 +125,7 @@
       // been changed in botc.app's settings).
       drive: { active: drive.active, pattern: drive.pattern, speed: drive.active ? drive.speed : v.speed },
       shutUp: !!shutUp,
+      carousel: !!carousel,
     };
   };
 
@@ -344,7 +345,7 @@
     // An open nomination is overridden — closed the app's way (logged only if
     // it was counted) — but not one whose count is under way.
     const counting = v.isInProgress || (v.nomination && v.locked > 0 && v.locked <= n);
-    if (counting || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
+    if (counting || carousel || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
     const prevType = v.nominationType ?? 'regular';
     if (v.nomination) closeNomination(store);
     await store.dispatch('players/addPlayer');
@@ -353,6 +354,49 @@
     shutUp = { seat, prevType };
     store.commit('vote/setNominationType', 'focus');
     store.dispatch('vote/nominatePlayer', [seat, seat]);
+    postClock();
+  };
+
+  // ── Carousel ──
+  // Everyone moves one seat clockwise, again and again, until they're back
+  // where they started: a full lap, so the seating is unchanged at the end.
+  // Clicking again finishes the lap in one jump. It waits while a nomination
+  // is open (seats moving under it would scramble it) and gives up if a seat
+  // is added or removed, since the lap no longer adds up. Not alongside
+  // Shut up and listen, whose seat it would move.
+  const CAROUSEL_STEP_MS = 700;
+  let carousel = null; // { n, left, timer }
+  const rotateSeats = (store, n, steps) => {
+    // movePlayers takes order[newSeat] = oldSeat; clockwise = the seat after yours.
+    store.dispatch('players/movePlayers', Array.from({ length: n }, (_, j) => (j - steps % n + n) % n));
+  };
+  const carouselTick = () => {
+    const store = getStore();
+    const c = carousel;
+    if (!store || !c) return;
+    if (seatCount(store) !== c.n) { carousel = null; postClock(); return; }
+    if (!store.state.vote?.nomination) {
+      rotateSeats(store, c.n, 1);
+      c.left--;
+    }
+    if (c.left <= 0) { carousel = null; postClock(); return; }
+    c.timer = setTimeout(carouselTick, CAROUSEL_STEP_MS);
+  };
+  const handleCarousel = () => {
+    const store = getStore();
+    if (!store) return;
+    if (carousel) {
+      const { n, left, timer } = carousel;
+      clearTimeout(timer);
+      carousel = null;
+      if (seatCount(store) === n && left > 0 && !store.state.vote?.nomination) rotateSeats(store, n, left);
+      postClock();
+      return;
+    }
+    const n = seatCount(store);
+    if (n < 2 || store.state.vote?.nomination || shutUp) return;
+    carousel = { n, left: n, timer: null };
+    carouselTick();
     postClock();
   };
 
@@ -995,6 +1039,9 @@
     }
     if (event.data?.type === 'SHUT_UP') {
       handleShutUp().catch(() => { /* page not ready or store unavailable */ });
+    }
+    if (event.data?.type === 'CAROUSEL') {
+      try { handleCarousel(); } catch { /* page not ready or store unavailable */ }
     }
     if (event.data?.type === 'VOTE_DRIVE') {
       try { handleVoteDrive(event.data); } catch { /* page not ready or store unavailable */ }
