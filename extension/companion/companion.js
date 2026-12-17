@@ -3152,6 +3152,49 @@ const SIGNAL_TOKEN_COLUMNS = {
   center: ['ability', 'choice', 'yes', 'no', 'acknowledge', 'zero', 'one', 'two', 'three', 'four', 'five'],
 };
 
+// Show: Themed script (see "Storyteller shows" in page-bridge.js): a random
+// script (13 / 4 / 4 / 4 from the base three and the Carousel) where every
+// team leans on characters with the chosen theme, from the difficulty
+// notes' flags (see data/complexity.js). Before the game only.
+const THEMES = {
+  drunk:   { flags: 'D',  en: 'Drunks & poison', cs: 'Opilci a jedy' },
+  lies:    { flags: 'FR', en: 'False information', cs: 'Falešné informace' },
+  madness: { flags: 'M',  en: 'Madness', cs: 'Šílenství' },
+  change:  { flags: 'CU', en: 'Shapeshifters', cs: 'Proměny' },
+  clean:   { flags: '',   en: 'Clean information', cs: 'Čisté informace' },
+};
+const THEMED_COUNTS = { townsfolk: 13, outsider: 4, minion: 4, demon: 4 };
+function themedScript(theme) {
+  const t = THEMES[theme] ?? THEMES.drunk;
+  const fits = (r) => {
+    const flags = (typeof ROLE_COMPLEXITY !== 'undefined' ? ROLE_COMPLEXITY[r.id]?.[4] : null) ?? null;
+    if (flags == null) return false;
+    return t.flags ? [...t.flags].some(f => flags.includes(f)) : flags === '';
+  };
+  const roles = [];
+  for (const [team, n] of Object.entries(THEMED_COUNTS)) {
+    const pool = _roles().filter(r => r.team === team && ['tb', 'bmr', 'snv', 'carousel'].includes(r.edition)).sort(() => Math.random() - 0.5);
+    const themed = pool.filter(fits);
+    roles.push(...[...themed, ...pool.filter(r => !themed.includes(r))].slice(0, n));
+  }
+  const name = `${showLang === 'cs' ? t.cs : t.en} #${Math.floor(1000 + Math.random() * 9000)}`;
+  return { author: 'BOTC Tool', name, roles: roles.map(r => ({ id: r.id })) };
+}
+SHOW_BUTTONS.push({
+  id: 'themed', order: 270, label: '🎨 Themed script',
+  tip: 'Before the game: a random script where every team leans on the chosen theme (drunks & poison, false information, madness, shapeshifters, clean information), loaded for everyone',
+  controls: '<select class="show-select" data-show-act="theme" title="Theme">' + Object.entries(THEMES).map(([k, t]) => `<option value="${k}">${t.en}</option>`).join('') + '</select>',
+  active: (shows) => shows.running === 'script' && shows.info?.from === 'themed',
+  why: () => (currentState?.isRunning ? 'Only before the game starts' : ''),
+  click: () => {
+    const theme = document.querySelector('[data-show="themed"] [data-show-act="theme"]')?.value ?? 'drunk';
+    const script = themedScript(theme);
+    const decoys = Object.values(THEMES).map(t => (showLang === 'cs' ? t.cs : t.en));
+    sendShow('script', { script, decoys, from: 'themed',
+      intro: showLang === 'cs' ? '🎨 Míchám tematický skript…' : '🎨 Mixing a themed script…' });
+  },
+});
+
 function signalTokenDef(id) {
   return SIGNAL_TOKEN_DEFS.find(d => d.id === id);
 }
