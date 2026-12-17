@@ -1530,6 +1530,30 @@
       .filter(Boolean);
   };
 
+  // ── Show: Demon bets ──
+  // A hand poll round the table: who's the Demon? The tally goes to the
+  // public chat; once the game has ended, so does who the Demon really was.
+  SHOWS.demonBets = () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'demonBets') { showEnd(); return; }
+    showPoll(store, 'demonBets', {
+      intro: tr('🎯 Who is the Demon? Raise your hand on your pick', '🎯 Kdo je démon? Zvedni ruku u svého tipu'),
+      ask: (name) => tr(`🎯 Is ${name} the Demon? ✋`, `🎯 Je ${name} démon? ✋`),
+      done: (s, results) => {
+        const tally = results.filter(r => r.votes > 0).map(r => `${r.name} ${r.votes}`).join(' · ');
+        const lines = [tally ? tr(`🎯 Demon bets: ${tally}`, `🎯 Sázky na démona: ${tally}`)
+          : tr('🎯 Demon bets: no hands', '🎯 Sázky na démona: žádná ruka')];
+        const ended = (s.state.game?.history ?? []).some(h => h.type === 'end');
+        if (ended) {
+          const demons = (s.state.players?.players ?? []).flatMap((p, seat) => (p?.id != null && p.role?.team === 'demon' ? [showName(s, seat)] : []));
+          if (demons.length) lines.push(tr(`😈 The Demon was: ${demons.join(', ')}`, `😈 Démonem byl: ${demons.join(', ')}`));
+        }
+        showSay(lines);
+      },
+    });
+  };
+
   // Returns [{alignment, roleId, team, isDead}] in seat order from .player elements
   const scrapePlayerTokens = () => {
     return [...document.querySelectorAll('#center .player:not(.player-avatar)')]

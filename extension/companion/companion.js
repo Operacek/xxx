@@ -8681,6 +8681,15 @@ const ACK_TEXT = /^\s*(ok(ay)?|k|got it|gotcha|thanks?( you)?|thx|ty|yes|yep|yea
 const isAckMessage = (tokens) => tokens.length > 0 && tokens.every(t =>
   t.id === 'acknowledge' || t.id === 'yes' || (t.id === 'custom' && ACK_TEXT.test(String(t.data ?? ''))));
 
+// Show: Demon bets (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'demonBets', order: 60, label: '🎯 Demon bets',
+  tip: 'Goes round the table: players raise a hand on who they think is the Demon. The tally goes to the public chat — and, once the game has ended, who the Demon was',
+  active: (shows) => shows.running === 'demonBets',
+  why: (vc) => (vc.nomination ? 'Close the open nomination first' : ''),
+  click: () => sendShow('demonBets'),
+});
+
 function newReplies(c) {
   if (!c.player.id || c.step.stOnly) return [];
   const since = Math.max(c.step.seenAt ?? 0, c.step.done ? (c.step.doneAt ?? 0) : (stepAskedAt(c) ?? 0));
