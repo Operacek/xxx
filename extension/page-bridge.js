@@ -125,6 +125,7 @@
       // been changed in botc.app's settings).
       drive: { active: drive.active, pattern: drive.pattern, speed: drive.active ? drive.speed : v.speed },
       shutUp: !!shutUp,
+      handFx: handFx?.kind ?? null,
     };
   };
 
@@ -356,6 +357,116 @@
     postClock();
   };
 
+  // The socket.io connection the app sends its own `message` frames on, and
+  // the prefix those frames carry ("42", or "42/namespace,"). Learnt from the
+  // app's outgoing traffic in the WebSocket hook below.
+  const sockOut = { ws: null, prefix: null };
+  const learnSocketFrame = (ws, data) => {
+    if (typeof data !== 'string') return;
+    const m = /^(42(?:\/[^,[]*,)?)\["message",/.exec(data);
+    if (m) { sockOut.ws = ws; sockOut.prefix = m[1]; }
+  };
+
+  // Puts a player's hand up or down for everyone. botc.app's storyteller
+  // client never sends its own castVote commits (only players send `vote`),
+  // but every client accepts a `vote` frame from a storyteller for any seat —
+  // so the frame goes out by hand, framed exactly like the app's own
+  // sendMessage('vote', [seat, value]), and the local store gets the same
+  // commit. Used by setHand (the hand tricks below), only before the count.
+  const sendVote = (store, seat, value) => {
+    const { ws, prefix } = sockOut;
+    if (!ws || ws.readyState !== 1 || !prefix) return false;
+    store.commit('vote/castVote', { index: seat, value });
+    ws.send(prefix + JSON.stringify(['message', 'vote', [seat, value]]));
+    return true;
+  };
+
+  // ── Hands (storyteller) ──
+  // Until the count starts, hands are only a show of intent: nothing counts
+  // before the clock locks a seat. So while a nomination is open and not yet
+  // being counted, the storyteller can move hands too — each change goes to
+  // everyone as a storyteller `vote` frame (see setHand).
+  const handsFree = (v) => Array.isArray(v?.nomination) && !v.isInProgress && (v.locked ?? 0) <= 0 && v.locked !== -1;
+  const handOf = (v, seat) => Number(v.votes?.[seat]) || 0;
+  // Seats whose hand can go up: someone sits there, and a dead player still
+  // has their ghost vote (or the nominee is a traveller, where it isn't spent).
+  const canRaise = (store, seat) => {
+    const v = store.state.vote;
+    const players = store.state.players?.players ?? [];
+    const p = players[seat];
+    if (!p || p.id == null) return false;
+    const nomineeIsTraveller = players[v.nomination?.[1]]?.role?.team === 'traveller';
+    return !(p.status?.includes?.('voteless') && !nomineeIsTraveller);
+  };
+  // A storyteller's castVote commit stays on their own screen (botc.app only
+  // sends a player's own hand), so it goes out as a storyteller `vote` frame,
+  // which every client accepts for any seat (sendVote above).
+  const setHand = (store, seat, value) => { if (!sendVote(store, seat, value)) store.commit('vote/castVote', { index: seat, value }); };
+
+  // Hand tricks: a few seconds of moving hands, then each one goes back to
+  // what it was — unless its player moved it in the meantime, which wins.
+  // If the count starts or the nomination closes mid-trick, it stops and
+  // puts the hands back at once (checkHandFx), before the clock locks anyone.
+  // Clicking any trick while one runs stops it the same way.
+  let handFx = null; // { kind, nomKey, touched: Map(seat → { orig, set }), timer }
+  const fxSet = (store, seat, value) => {
+    const v = store.state.vote;
+    if (!handFx.touched.has(seat)) handFx.touched.set(seat, { orig: handOf(v, seat), set: null });
+    handFx.touched.get(seat).set = value;
+    if (handOf(v, seat) !== value) setHand(store, seat, value);
+  };
+  const fxRestore = (store, seat) => fxSet(store, seat, handFx.touched.get(seat)?.orig ?? handOf(store.state.vote, seat));
+  const fxStop = (store) => {
+    const fx = handFx;
+    if (!fx) return;
+    handFx = null;
+    clearTimeout(fx.timer);
+    const v = store.state.vote;
+    if (nomKeyOf(v) === fx.nomKey) {
+      for (const [seat, { orig, set }] of fx.touched) {
+        if (set !== orig && handOf(v, seat) === set) setHand(store, seat, orig);
+      }
+    }
+    postClock();
+  };
+  const checkHandFx = (store) => {
+    const v = store.state.vote;
+    if (handFx && (!handsFree(v) || nomKeyOf(v) !== handFx.nomKey)) fxStop(store);
+  };
+  // Runs one step every `delay` ms, then puts everything back.
+  const fxRun = (store, kind, steps, delay) => {
+    handFx = { kind, nomKey: nomKeyOf(store.state.vote), touched: new Map(), timer: null };
+    let i = 0;
+    const tick = () => {
+      const s = getStore();
+      if (!s || handFx?.kind !== kind) return;
+      if (i >= steps.length) { fxStop(s); return; }
+      steps[i++](s);
+      if (handFx) handFx.timer = setTimeout(tick, delay);
+    };
+    tick();
+    postClock();
+  };
+  // Occupied seats from the one after the nominee, clockwise — the clock's order.
+  const seatsFromNominee = (store) => {
+    const n = seatCount(store);
+    const nominee = store.state.vote.nomination[1];
+    return Array.from({ length: n }, (_, j) => (nominee + 1 + j) % n).filter(seat => canRaise(store, seat));
+  };
+
+  // Hand roulette: random hands flick up and down for a few seconds.
+  const ROULETTE_STEP_MS = 140;
+  const ROULETTE_STEPS = 25;
+  const startRoulette = (store) => {
+    const seats = seatsFromNominee(store);
+    if (!seats.length) return;
+    const steps = Array.from({ length: ROULETTE_STEPS }, () => (s) => {
+      const seat = seats[Math.floor(Math.random() * seats.length)];
+      fxSet(s, seat, handOf(s.state.vote, seat) ? 0 : 1);
+    });
+    fxRun(store, 'roulette', steps, ROULETTE_STEP_MS);
+  };
+
   const handleVoteDrive = (msg) => {
     const store = getStore();
     const v = store?.state?.vote;
@@ -470,6 +581,10 @@
         break;
       case 'close':
         closeNomination(store);
+        break;
+      case 'roulette':
+        if (handFx) { fxStop(store); break; }
+        if (handsFree(v)) startRoulette(store);
         break;
       case 'next-phase':
         // Accusation & defense: accusation (-3) → defense (-2) → open chat (0).
@@ -880,6 +995,7 @@
       // rebuild per tick would be wasted work and lag the hand.
       if (mutation.type.startsWith('vote/')) {
         checkVotePlan(store);
+        checkHandFx(store);
         post({ type: 'VOTE_CLOCK', data: voteClockOf() });
       }
       // Voice channels and text messages, as the app itself applied them. Same
@@ -1245,6 +1361,7 @@
       let parsed;
       try { parsed = JSON.parse(data); } catch { parsed = data; }
       post({ type: 'WS_SEND', url, data: parsed });
+      learnSocketFrame(ws, data);
       return _send(data);
     };
 
