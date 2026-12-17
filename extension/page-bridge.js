@@ -423,6 +423,56 @@
     };
   };
 
+  // ── Show: Secret vote reveal ──
+  // botc.app keeps a secret vote's hands from the players; the storyteller
+  // sees them. After the count, this reveals that vote: the timer title names
+  // each player who voted, in the clock's order, then the total, and the
+  // public chat gets the same as one line. Only when the storyteller asks —
+  // with an Organ Grinder in play the vote is meant to stay secret.
+  let lastSecret = null; // { nominator, nominee, voters: [seat], revealed }
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!mutation.type.startsWith('vote/')) return;
+    const v = store.state.vote;
+    if (!v?.isHidden || !Array.isArray(v.nomination) || !(v.locked > 0)) return;
+    const [nominator, nominee] = v.nomination;
+    const voters = (v.votes ?? []).flatMap((x, seat) => (x ? [seat] : []));
+    const same = lastSecret && lastSecret.nominator === nominator && lastSecret.nominee === nominee && !lastSecret.revealed;
+    lastSecret = { nominator, nominee, voters, revealed: false };
+    if (!same) postClock();
+  });
+  SHOW_STATE.secret = () => (lastSecret && !lastSecret.revealed
+    ? { nominee: showName(getStore(), lastSecret.nominee), votes: lastSecret.voters.length } : null);
+  SHOWS.secretReveal = () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'secretReveal') { showEnd(); return; }
+    const sv = lastSecret;
+    const v = store.state.vote;
+    if (!sv || sv.revealed || v.isInProgress) return;
+    sv.revealed = true;
+    const n = seatCount(store);
+    const order = Array.from({ length: n }, (_, j) => (sv.nominee + 1 + j) % n).filter(seat => sv.voters.includes(seat));
+    const nominee = showName(store, sv.nominee);
+    showBegin(store, 'secretReveal');
+    let t = 0;
+    showLater((s) => { showGong(s); showTitle(s, tr(`🗳️ The secret vote on ${nominee}…`, `🗳️ Tajné hlasování o ${nominee}…`), 5000); }, t);
+    t += 4000;
+    for (const seat of order) {
+      showLater((s) => showTitle(s, `✋ ${showName(s, seat)}`, 3500), t);
+      t += 1800;
+    }
+    showLater((s) => {
+      showGong(s);
+      showTitle(s, tr(`🗳️ ${order.length} vote(s) for ${nominee}`, `🗳️ ${nominee}: ${order.length} hlas(ů)`), 7000);
+      const names = order.map(seat => showName(s, seat)).join(', ');
+      showSay(order.length
+        ? tr(`🗳️ Secret vote on ${nominee}: ${names} (${order.length})`, `🗳️ Tajné hlasování o ${nominee}: ${names} (${order.length})`)
+        : tr(`🗳️ Secret vote on ${nominee}: nobody voted`, `🗳️ Tajné hlasování o ${nominee}: nikdo nehlasoval`));
+    }, t);
+    t += 6000;
+    showLater(() => showEnd(), t);
+  };
+
   // Non-internal commit: the app's socket layer turns it into a `lock` frame,
   // locking that seat's vote with its modifiers (ghost vote spent, Banshee…).
   const lockTo = (store, locked) => store.commit('vote/lockVote', locked);

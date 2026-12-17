@@ -6646,6 +6646,20 @@ function nomAlertChipHtml(a, extraClass = '', dismissKey = null) {
 const isNowAlert = (a) => a.when === 'now';
 const isExecAlert = (a) => a.when === 'execution' || a.when === 'death';
 
+// Show: Secret vote reveal (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'secretReveal', order: 20, label: '🗳️ Reveal secret vote',
+  tip: 'Names everyone who voted in the last secret vote, one by one on the timer, then the total, and posts it in the public chat. With an Organ Grinder in play the vote is meant to stay secret — your call',
+  active: (shows) => shows.running === 'secretReveal',
+  why: (vc) => (!vc.shows?.secret ? 'No secret vote to reveal yet'
+    : vc.isInProgress ? 'Wait for the count to finish' : ''),
+  click: () => sendShow('secretReveal'),
+  sync: (row, vc) => {
+    const s = vc?.shows?.secret;
+    row.querySelector('.show-btn').textContent = s ? `🗳️ Reveal secret vote (${s.nominee})` : '🗳️ Reveal secret vote';
+  },
+});
+
 function dayAlertRowHtml(a, dismissKey = null) {
   const icon = _iconUrl({ id: a.role });
   const roleName = _roles().find(r => r.id === a.role)?.name ?? a.role;
