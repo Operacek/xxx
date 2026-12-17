@@ -125,6 +125,7 @@
       // been changed in botc.app's settings).
       drive: { active: drive.active, pattern: drive.pattern, speed: drive.active ? drive.speed : v.speed },
       shutUp: !!shutUp,
+      handFx: handFx?.kind ?? null,
       wheel: wheel && { status: wheel.status, target: wheel.target },
     };
   };
@@ -553,6 +554,70 @@
   };
   const setHand = (store, seat, value) => store.commit('vote/castVote', { index: seat, value });
 
+  // Hand tricks: a few seconds of moving hands, then each one goes back to
+  // what it was — unless its player moved it in the meantime, which wins.
+  // If the count starts or the nomination closes mid-trick, it stops and
+  // puts the hands back at once (checkHandFx), before the clock locks anyone.
+  // Clicking any trick while one runs stops it the same way.
+  let handFx = null; // { kind, nomKey, touched: Map(seat → { orig, set }), timer }
+  const fxSet = (store, seat, value) => {
+    const v = store.state.vote;
+    if (!handFx.touched.has(seat)) handFx.touched.set(seat, { orig: handOf(v, seat), set: null });
+    handFx.touched.get(seat).set = value;
+    if (handOf(v, seat) !== value) setHand(store, seat, value);
+  };
+  const fxRestore = (store, seat) => fxSet(store, seat, handFx.touched.get(seat)?.orig ?? handOf(store.state.vote, seat));
+  const fxStop = (store) => {
+    const fx = handFx;
+    if (!fx) return;
+    handFx = null;
+    clearTimeout(fx.timer);
+    const v = store.state.vote;
+    if (nomKeyOf(v) === fx.nomKey) {
+      for (const [seat, { orig, set }] of fx.touched) {
+        if (set !== orig && handOf(v, seat) === set) setHand(store, seat, orig);
+      }
+    }
+    postClock();
+  };
+  const checkHandFx = (store) => {
+    const v = store.state.vote;
+    if (handFx && (!handsFree(v) || nomKeyOf(v) !== handFx.nomKey)) fxStop(store);
+  };
+  // Runs one step every `delay` ms, then puts everything back.
+  const fxRun = (store, kind, steps, delay) => {
+    handFx = { kind, nomKey: nomKeyOf(store.state.vote), touched: new Map(), timer: null };
+    let i = 0;
+    const tick = () => {
+      const s = getStore();
+      if (!s || handFx?.kind !== kind) return;
+      if (i >= steps.length) { fxStop(s); return; }
+      steps[i++](s);
+      if (handFx) handFx.timer = setTimeout(tick, delay);
+    };
+    tick();
+    postClock();
+  };
+  // Occupied seats from the one after the nominee, clockwise — the clock's order.
+  const seatsFromNominee = (store) => {
+    const n = seatCount(store);
+    const nominee = store.state.vote.nomination[1];
+    return Array.from({ length: n }, (_, j) => (nominee + 1 + j) % n).filter(seat => canRaise(store, seat));
+  };
+
+  // Mexican wave: hands go up round the circle in the clock's order, each
+  // dropping back two seats later, so a little band of hands travels round.
+  const WAVE_STEP_MS = 160;
+  const WAVE_WIDTH = 2;
+  const startWave = (store) => {
+    const seats = seatsFromNominee(store);
+    const steps = Array.from({ length: seats.length + WAVE_WIDTH }, (_, k) => (s) => {
+      if (k < seats.length) fxSet(s, seats[k], 1);
+      if (k >= WAVE_WIDTH) fxRestore(s, seats[k - WAVE_WIDTH]);
+    });
+    fxRun(store, 'wave', steps, WAVE_STEP_MS);
+  };
+
   const handleVoteDrive = (msg) => {
     const store = getStore();
     const v = store?.state?.vote;
@@ -682,6 +747,10 @@
         else if (canRaise(store, seat)) setHand(store, seat, 1);
         break;
       }
+      case 'wave':
+        if (handFx) { fxStop(store); break; }
+        if (handsFree(v)) startWave(store);
+        break;
       case 'next-phase':
         // Accusation & defense: accusation (-3) → defense (-2) → open chat (0).
         if (v.locked === -3) store.commit('vote/lockVote', -2);
@@ -1091,6 +1160,7 @@
       // rebuild per tick would be wasted work and lag the hand.
       if (mutation.type.startsWith('vote/')) {
         checkVotePlan(store);
+        checkHandFx(store);
         checkWheel(store);
         post({ type: 'VOTE_CLOCK', data: voteClockOf() });
       }
