@@ -294,6 +294,39 @@
   // mutation, so parsing the whole store would be wasted work
   const STORAGE_KEYS = ['game', 'players', 'roles', 'storytellers', 'edition', 'bluffs', 'reminders', 'timer', 'session', 'token'];
 
+  // ── Show: Magnet ──
+  // Empty seats fill the far side of the circle for a few seconds, so the
+  // players bunch up round one of them; then the empty seats go again and
+  // the seating is as it was.
+  const MAGNET_HOLD_MS = 5000;
+  SHOWS.magnet = async () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'magnet') { showEnd(); return; }
+    if (!showSeatsFree(store)) return;
+    const n = seatCount(store);
+    const k = Math.min(MAX_SEATS - n, n - 1);
+    if (k < 1) return;
+    const seats = showOccupied(store);
+    const target = seats[Math.floor(Math.random() * seats.length)];
+    const cut = (target + Math.floor(n / 2)) % n; // the empties go in after this seat
+    showBegin(store, 'magnet', (s) => showDropEmpties(s, k));
+    const run = showRun;
+    run.info = { seat: target };
+    showGong(store);
+    showTitle(store, `🧲 Magnet: ${showName(store, target)}`, MAGNET_HOLD_MS + 3000);
+    for (let i = 0; i < k; i++) {
+      if (showRun !== run) return;
+      await store.dispatch('players/addPlayer');
+    }
+    if (showRun !== run) return;
+    // order[newSeat] = oldSeat: the seats up to the cut, the new empties, the rest.
+    const order = [...Array(cut + 1).keys(), ...Array.from({ length: k }, (_, i) => n + i),
+      ...Array.from({ length: n - cut - 1 }, (_, i) => cut + 1 + i)];
+    await store.dispatch('players/movePlayers', order);
+    showLater(() => showEnd(), MAGNET_HOLD_MS);
+  };
+
   // Where botc.app's vote clock is, straight from the store. `locked` is the
   // hand: -1 during the start countdown, 0 before the first tick (and after a
   // reset), then L puts the hand on seat (nominee + L - 1) % players; past the

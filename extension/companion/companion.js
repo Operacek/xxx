@@ -819,6 +819,15 @@ function isObserver(userId) {
   return true;
 }
 
+// Show: Magnet (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'magnet', order: 130, label: '🧲 Magnet',
+  tip: 'For 5 seconds empty seats fill the far side of the circle and everyone bunches up round one random player; then the seating is as it was',
+  active: (shows) => shows.running === 'magnet',
+  why: (vc) => (vc.nomination ? 'Close the open nomination first' : ''),
+  click: () => sendShow('magnet'),
+});
+
 function formatParticipant(userId) {
   const name = resolveParticipant(userId);
   if (isStoryteller(userId)) return `<span class="chat-st" data-player="${esc(name)}">${esc(dn(name))}</span>`;
