@@ -3283,6 +3283,52 @@ function nightStepSuggestions(player) {
   return out;
 }
 
+// Czech character names (this panel only). botc.app has no Czech character
+// names, so they come from the Czech scripts in the script library: what a
+// script calls an official character, when that differs from its English
+// name (the most common one wins). On renames the characters wherever this
+// panel shows them; off puts the English names back.
+const CZ_NAMES_KEY = 'czechRoleNames';
+const czEnglish = new Map(); // id → English name while the Czech ones are in
+function czechNameMap() {
+  const votes = {};
+  for (const s of scriptLibrary) for (const r of s.roles ?? []) {
+    const c = classifyScriptRoleTeam(r);
+    const english = czEnglish.get(c.id) ?? c.canonicalName;
+    if (!c.id || !c.name || !english || c.name === english || c.name.toLowerCase() === c.id) continue;
+    ((votes[c.id] ??= {})[c.name] = (votes[c.id][c.name] ?? 0) + 1);
+  }
+  return Object.fromEntries(Object.entries(votes).map(([id, names]) => [id, Object.entries(names).sort((a, b) => b[1] - a[1])[0][0]]));
+}
+function applyCzechNames(map) {
+  for (const r of _roles()) {
+    if (map && map[r.id]) { if (!czEnglish.has(r.id)) czEnglish.set(r.id, r.name); r.name = map[r.id]; }
+    else if (czEnglish.has(r.id)) { r.name = czEnglish.get(r.id); czEnglish.delete(r.id); }
+  }
+  for (const fn of ['renderNotesGrid', 'renderTimeline', 'renderNightOrder', 'renderPlayers', 'renderNominations']) {
+    try { if (typeof globalThis[fn] === 'function') globalThis[fn](); } catch { /* a panel that isn't ready redraws later */ }
+  }
+}
+function czechNamesSaved() {
+  try { return JSON.parse(localStorage.getItem(CZ_NAMES_KEY) ?? 'null'); } catch { return null; }
+}
+let czState = czechNamesSaved() ?? { on: false, map: null };
+try { if (czState.on && czState.map) applyCzechNames(czState.map); } catch { /* English stays */ }
+SHOW_BUTTONS.push({
+  id: 'czechNames', order: 280, label: '🇨🇿 Czech character names', independent: true,
+  tip: 'Shows the characters in this panel under their Czech names, taken from the Czech scripts in your script library. Only you see it',
+  active: () => !!czState.on,
+  why: () => (czState.on || scriptLibrary.length ? '' : 'Open your script library first (the scroll icon at the top)'),
+  click: () => {
+    const on = !czState.on;
+    const map = on ? czechNameMap() : null;
+    czState = { on, map: map ?? czState.map };
+    try { localStorage.setItem(CZ_NAMES_KEY, JSON.stringify(czState)); } catch { /* applies for now anyway */ }
+    applyCzechNames(map);
+    updateShowsPanel();
+  },
+});
+
 function signalSuggestions() {
   const players = (currentState?.players ?? []).slice().sort((a, b) => a.seat - b.seat);
   const roleOf = (p) => scriptRoleId(p?.roleId);
