@@ -1457,6 +1457,14 @@ const roleListItems = () => (currentState?.roles ?? []).map(r => ({
   label: r.name ?? r.id, value: r.id, cls: `role-name ${r.team ?? ''}`, iconUrl: _iconUrl(r) ?? '',
 }));
 
+// Show: Vote meter (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'tacho', order: 190, label: '🗳️ Vote meter', independent: true,
+  tip: 'While on: during a count the timer title shows the hands so far against what an execution needs',
+  active: (shows) => !!shows.tacho?.auto,
+  click: () => sendShow('tacho', { value: !voteClock?.shows?.tacho?.auto }),
+});
+
 function openAddNoteRowPicker(anchorEl) {
   const have = new Set(extraNoteRows());
   const pool = currentState?.roles?.length ? currentState.roles : _roles();

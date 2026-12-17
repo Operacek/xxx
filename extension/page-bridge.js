@@ -1886,6 +1886,44 @@
     });
   };
 
+  // ── Show: Vote meter ──
+  // While a vote is counted, the timer title shows the hands so far against
+  // what an execution needs ("🗳️ 4/6 to execute"), then the timer is put
+  // back. Only while switched on, and never over another show.
+  let tachoAuto = true;
+  const tachoNeeded = (store) => {
+    const v = store.state.vote;
+    const players = store.state.players?.players ?? [];
+    const occupied = players.filter(p => p?.id != null);
+    if (players[v.nomination?.[1]]?.role?.team === 'traveller') return Math.ceil(occupied.length / 2);
+    const alive = occupied.filter(p => !p.status?.includes?.('dead')).length;
+    return Math.max(Math.ceil(alive / 2), (v.highscore ?? 0) + 1);
+  };
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!mutation.type.startsWith('vote/')) return;
+    const v = store.state.vote;
+    const n = seatCount(store);
+    const counting = Array.isArray(v.nomination) && !v.isHidden && (v.isInProgress || (v.locked > 0 && v.locked <= n));
+    if (showRun?.kind === 'tacho' && !counting) { showLater(() => showEnd(), 2500); showRun.kind = 'tacho-done'; return; }
+    if (!counting || !tachoAuto || !showIsST(store)) return;
+    if (showRun && showRun.kind !== 'tacho') return;
+    if (!showRun) showBegin(store, 'tacho');
+    const nominee = v.nomination[1];
+    const locked = Math.max(0, Math.min(v.locked, n));
+    let yes = 0;
+    for (let j = 1; j <= locked; j++) if (Number(v.votes?.[(nominee + j) % n])) yes++;
+    const need = tachoNeeded(store);
+    const title = yes >= need ? tr(`🗳️ ${yes}/${need} — enough to execute`, `🗳️ ${yes}/${need} — stačí na popravu`)
+      : tr(`🗳️ ${yes}/${need} to execute`, `🗳️ ${yes}/${need} do popravy`);
+    if (store.state.session?.timer?.title !== title) showTitle(store, title, 60 * 1000);
+  });
+  SHOW_STATE.tacho = () => ({ auto: tachoAuto });
+  SHOWS.tacho = ({ value }) => {
+    tachoAuto = !!value;
+    if (!tachoAuto && showRun?.kind?.startsWith?.('tacho')) showEnd();
+    postClock();
+  };
+
   const buildState = () => {
     const storage = readStorage();
     const nameplates = scrapeNameplates();
