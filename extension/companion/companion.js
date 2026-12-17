@@ -684,6 +684,16 @@ function isExecutionDeath(ev) {
 const spentGhostVoteOn = (nom, name) =>
   fullTimeline.some(ev => ev.type === 'ghostvote' && ev.name === name && Math.abs(ev.ts - nom.ts) < 120000);
 
+// Show: Sunrise (see page-bridge.js).
+const showIsNightNow = () => Number(currentState?.phase) % 2 === 1;
+SHOW_BUTTONS.push({
+  id: 'sunrise', order: 120, label: '🌅 Sunrise',
+  tip: 'At night: "🌅 The sun is rising…" on the timer for 5 seconds, a gong, then the day starts. Click again to call it off',
+  active: (shows) => shows.running === 'sunrise',
+  why: () => (!currentState?.isRunning || !showIsNightNow() ? 'Only at night' : ''),
+  click: () => sendShow('sunrise'),
+});
+
 function renderNominations() {
   const list = document.getElementById('nominations-log');
   const savedTop = list.scrollTop;

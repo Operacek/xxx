@@ -274,6 +274,22 @@
     };
   };
 
+  // ── Show: Sunrise ──
+  // At night: "🌅 The sun is rising…" on the timer for a few seconds, a gong,
+  // then the day starts (the app's own phase change). Clicking again during
+  // the wait calls it off and the night goes on.
+  const SUNRISE_MS = 5000;
+  SHOWS.sunrise = () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'sunrise') { showEnd(); return; }
+    if (!store.state.game?.isRunning || !store.getters['game/isNight']) return;
+    showBegin(store, 'sunrise');
+    showTitle(store, tr('🌅 The sun is rising…', '🌅 Slunce vychází…'), SUNRISE_MS + 1500);
+    showLater((s) => showGong(s), SUNRISE_MS - 1000);
+    showLater((s) => { if (s.getters['game/isNight']) s.dispatch('game/togglePhase'); showEnd(); }, SUNRISE_MS);
+  };
+
   // Only the keys buildState uses — this runs on every (debounced) DOM
   // mutation, so parsing the whole store would be wasted work
   const STORAGE_KEYS = ['game', 'players', 'roles', 'storytellers', 'edition', 'bluffs', 'reminders', 'timer', 'session', 'token'];
