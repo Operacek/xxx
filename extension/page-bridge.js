@@ -40,6 +40,187 @@
 
   const getStore = () => document.querySelector('#main')?.__vue_app__?.config?.globalProperties?.$store;
 
+  // ── Storyteller shows (shared) ──
+  // Short shows the whole table sees, built only from what a storyteller can
+  // do in botc.app anyway: the timer and its title, the gong, public chat
+  // messages and the whispers switch. A show registers its command in SHOWS,
+  // what the panel needs to know in SHOW_STATE and the store mutations it
+  // watches in SHOW_HOOKS. One timer show runs at a time; when it ends, the
+  // timer the storyteller had before is put back.
+  // Lives only in this page — a reload forgets a show mid-way.
+  const SHOWS = {};
+  const SHOW_STATE = {};
+  const SHOW_HOOKS = [];
+  let showLang = 'en'; // language of what the table sees: 'en' | 'cs'
+  const tr = (en, cs) => (showLang === 'cs' ? cs : en);
+  let showRun = null; // { kind, timers: Set, prevTimer, onEnd, info, restoreTimer }
+
+  const showIsST = (store) => !!store?.getters?.['user/isStoryteller'];
+  const showGong = (store) => store.dispatch('session/triggerHook', { name: 'attention-gong', delay: 1000 });
+  const showTimerOf = (store) => {
+    const t = store.state.session?.timer ?? {};
+    return { expiration: t.expiration ?? 0, title: t.title ?? '', isPausedDuringVotes: !!t.isPausedDuringVotes, paused: t.paused ?? 0 };
+  };
+  const showSetTimer = (store, timer) => { store.commit('session/setTimer', timer); debouncedSend(); };
+  // A title everyone sees, on a timer that runs out a little after `ms`.
+  const showTitle = (store, title, ms) =>
+    showSetTimer(store, { expiration: Date.now() + ms, title, isPausedDuringVotes: false, paused: 0 });
+  // Public chat, typed as the storyteller. One message per line (botc.app
+  // cuts a message at 250 characters), a moment apart so they arrive in order.
+  const showSay = (lines) => {
+    (Array.isArray(lines) ? lines : [lines]).map(l => String(l ?? '').trim()).filter(Boolean)
+      .forEach((line, i) => setTimeout(() => {
+        getStore()?.dispatch('chat/textMessage', { recipientId: '', message: line.slice(0, 250) });
+      }, i * 700));
+  };
+  const showName = (store, seat) => {
+    const p = store.state.players?.players?.[seat];
+    const user = p?.id != null ? store.state.session?.users?.get?.(p.id) : null;
+    return user?.username || `Seat ${seat + 1}`;
+  };
+  const showOccupied = (store) => (store.state.players?.players ?? []).flatMap((p, i) => (p?.id != null ? [i] : []));
+  // Seats whose player has a hand up outside a nomination (botc.app's raise-hand).
+  const showRaised = (store) => {
+    const raised = store.state.session?.raisedHands;
+    const ids = raised instanceof Map ? new Set([...raised.keys()].map(String)) : new Set();
+    const players = store.state.players?.players ?? [];
+    return showOccupied(store).filter(seat => ids.has(String(players[seat].id)));
+  };
+
+  // Seats. Other tricks hold their seat as an empty one (Shut up and listen,
+  // the wheel…), so seat shows only start with no empty seat and no open
+  // nomination, and any empty seat left when they end is theirs to remove.
+  const showEmpties = (store) => (store.state.players?.players ?? []).flatMap((p, i) => (p?.id == null ? [i] : []));
+  const showSeatsFree = (store) => !store.state.vote?.nomination && !showEmpties(store).length && seatCount(store) >= 2;
+  const showDropEmpties = (store, upTo) => {
+    const empties = showEmpties(store);
+    if (empties.length && empties.length <= upTo) store.dispatch('players/removePlayers', empties);
+  };
+  // Moves the seat at `from` to `to` (both ends included), the rest closing up.
+  const showMoveSeat = (store, from, to) => {
+    const order = [...Array(seatCount(store)).keys()];
+    order.splice(to, 0, order.splice(from, 1)[0]);
+    return store.dispatch('players/movePlayers', order);
+  };
+  // An empty seat walks the circle: added at the end, then one place along
+  // `moves` (-1 / +1) every stepMs. The show removes it when it ends.
+  const showWalkEmpty = (moves, stepMs, startMs = 0) => {
+    let at = -1;
+    showLater(async (s) => { await s.dispatch('players/addPlayer'); at = seatCount(s) - 1; }, startMs);
+    moves.forEach((d, i) => showLater((s) => {
+      const to = at + d;
+      if (at < 0 || to < 0 || to >= seatCount(s) || s.state.players.players[at]?.id != null) return;
+      const from = at;
+      at = to;
+      return showMoveSeat(s, from, to);
+    }, startMs + 400 + i * stepMs));
+    return startMs + 400 + moves.length * stepMs;
+  };
+
+  const showEnd = () => {
+    const run = showRun;
+    if (!run) return;
+    showRun = null;
+    run.timers.forEach(clearTimeout);
+    const store = getStore();
+    if (store) {
+      try { run.onEnd?.(store, run); } catch { /* put the timer back regardless */ }
+      if (run.restoreTimer) showSetTimer(store, run.prevTimer);
+    }
+    postClock();
+  };
+  const showBegin = (store, kind, onEnd = null) => {
+    showEnd();
+    showRun = { kind, timers: new Set(), prevTimer: showTimerOf(store), onEnd, info: null, restoreTimer: true };
+    postClock();
+    return showRun;
+  };
+  // Runs fn(store) after ms, unless the show has ended (or another began) by then.
+  const showLater = (fn, ms) => {
+    const run = showRun;
+    if (!run) return;
+    const id = setTimeout(() => {
+      run.timers.delete(id);
+      const store = getStore();
+      if (store && showRun === run) Promise.resolve(fn(store)).catch(() => showEnd());
+    }, ms);
+    run.timers.add(id);
+  };
+
+  // Hand poll: the timer title goes round the players one by one, and a hand
+  // raised during someone's turn counts for them (not their own). Hands go
+  // down between turns, so only hands that came up during the turn count.
+  const POLL_TURN_MS = 7000;
+  const POLL_GAP_MS = 3000;
+  const showPoll = (store, kind, { intro, ask, done }) => {
+    const seats = showOccupied(store);
+    if (seats.length < 2) return;
+    const counts = new Map();
+    showBegin(store, kind);
+    let t = 0;
+    showLater((s) => { showGong(s); showTitle(s, intro, 5000); }, t);
+    t += 4500;
+    for (const seat of seats) {
+      let before = new Set();
+      showLater((s) => {
+        before = new Set(showRaised(s));
+        showRun.info = { seat };
+        showTitle(s, ask(showName(s, seat)), POLL_TURN_MS + 1500);
+        postClock();
+      }, t);
+      t += POLL_TURN_MS;
+      showLater((s) => {
+        counts.set(seat, showRaised(s).filter(x => x !== seat && !before.has(x)).length);
+        showTitle(s, tr('✋⬇️ Hands down', '✋⬇️ Ruce dolů'), POLL_GAP_MS + 1500);
+      }, t);
+      t += POLL_GAP_MS;
+    }
+    showLater((s) => {
+      const results = seats.map(seat => ({ seat, name: showName(s, seat), votes: counts.get(seat) ?? 0 }))
+        .sort((a, b) => b.votes - a.votes);
+      done(s, results);
+      showEnd();
+    }, t);
+  };
+
+  // The storyteller's script reveal: a few names flash on the timer, the
+  // last one stays and that script is loaded for everyone (before the game only).
+  SHOWS.script = ({ script, decoys, intro, from }) => {
+    const store = getStore();
+    if (!store || !showIsST(store) || store.state.game?.isRunning || !script?.roles?.length) return;
+    showBegin(store, 'script');
+    showRun.info = { from: from ?? null };
+    postClock();
+    let t = 0;
+    showLater((s) => { showGong(s); showTitle(s, intro || tr('🎲 Drawing a script…', '🎲 Losuji skript…'), 4000); }, t);
+    t += 2500;
+    const names = (Array.isArray(decoys) ? decoys : []).slice(0, 8);
+    names.forEach((name, i) => {
+      showLater((s) => showTitle(s, `📜 ${name}`, 3000), t);
+      t += 180 + 90 * i * i / Math.max(1, names.length - 1);
+    });
+    showLater((s) => { showGong(s); showTitle(s, `📜 ${script.name}`, 6000); }, t);
+    t += 1200;
+    showLater((s) => {
+      window.postMessage({ ...script, source: 'botc-bridge-cmd', type: 'LOAD_CUSTOM_SCRIPT' }, location.origin);
+      showSay(script.author ? tr(`📜 Script: ${script.name} (by ${script.author})`, `📜 Skript: ${script.name} (autor ${script.author})`)
+        : tr(`📜 Script: ${script.name}`, `📜 Skript: ${script.name}`));
+    }, t);
+    t += 5000;
+    showLater(() => showEnd(), t);
+  };
+  // Lines for the public chat, from the panel.
+  SHOWS.say = ({ lines }) => {
+    const store = getStore();
+    if (store && showIsST(store)) showSay(lines);
+  };
+  SHOWS.stop = () => showEnd();
+  const showsState = () => ({
+    running: showRun?.kind ?? null,
+    info: showRun?.info ?? null,
+    ...Object.fromEntries(Object.entries(SHOW_STATE).map(([k, f]) => { try { return [k, f()]; } catch { return [k, null]; } })),
+  });
+
   // Matches the shape seen in a real "grimoire" signal token's wire payload:
   // { players: [{role, reminders:[{id,name,role,flags}]}], storytellers: [...], bluffs: [...] }
   // Role fields are plain id strings on the wire even though the live store
@@ -120,6 +301,7 @@
       selectedPlayer: v.selectedPlayer ?? -1, // Big Wig's defense attorney
       bigwigInPlay: (getStore()?.state?.players?.npcs ?? []).some(r => r?.id === 'bigwig'),
       secretVoteRole: secretVoteRoleName(),
+      shows: showsState(),
       votePlan: votePlanOf(getStore()),
       // While we're not driving, the app's own speed is the truth (it may have
       // been changed in botc.app's settings).
@@ -601,6 +783,59 @@
       });
   };
 
+  // ── Show: Speaker queue ──
+  // Who wants to speak raises their own hand; the timer title shows who has
+  // the floor and who's next, in the order the hands went up, and the day
+  // timer keeps running. Next gives the floor on. A lowered hand leaves the
+  // queue (the speaker keeps the floor until Next). Hands raised while a
+  // nomination is open are votes, so they're left alone.
+  let speakers = null; // [seat]; the first has the floor
+  const speakersTitle = (store) => {
+    if (showRun?.kind !== 'speakers' || !speakers) return;
+    const names = speakers.map(seat => showName(store, seat));
+    const title = !names.length ? tr('🎤 Want to speak? Raise your hand', '🎤 Chceš mluvit? Zvedni ruku')
+      : names.length === 1 ? tr(`🎤 ${names[0]} has the floor`, `🎤 Mluví: ${names[0]}`)
+      : tr(`🎤 ${names[0]} · next ${names.slice(1, 4).join(', ')}`, `🎤 Mluví: ${names[0]} · pak ${names.slice(1, 4).join(', ')}`);
+    const prev = showRun.prevTimer;
+    const expiration = prev.expiration > Date.now() ? prev.expiration : Date.now() + 15 * 60 * 1000;
+    if (store.state.session?.timer?.title !== title) showSetTimer(store, { ...prev, expiration, title });
+    showRun.info = { queue: names };
+  };
+  const speakersSync = (store) => {
+    if (!speakers || Array.isArray(store.state.vote?.nomination)) return;
+    const raised = showRaised(store);
+    const before = speakers.join();
+    speakers = speakers.filter((seat, i) => i === 0 || raised.includes(seat));
+    for (const seat of raised) if (!speakers.includes(seat)) speakers.push(seat);
+    if (speakers.join() !== before) { speakersTitle(store); postClock(); }
+  };
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!speakers) return;
+    if (mutation.type === 'session/raiseHand' || mutation.type === 'session/setRaisedHands' || mutation.type === 'vote/nomination') speakersSync(store);
+  });
+  SHOWS.speakers = ({ action }) => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (action === 'next') {
+      if (!speakers?.length) return;
+      speakers.shift();
+      const raised = showRaised(store);
+      while (speakers.length && !raised.includes(speakers[0])) speakers.shift();
+      speakersTitle(store);
+      if (speakers.length) showGong(store);
+      postClock();
+      return;
+    }
+    if (showRun?.kind === 'speakers') { showEnd(); return; }
+    showBegin(store, 'speakers', () => { speakers = null; });
+    speakers = [];
+    showSay(tr('🎤 Speaker queue: raise your hand to speak — you get the floor in the order you raised it.',
+      '🎤 Fronta řečníků: kdo chce mluvit, zvedne ruku — slovo dostanete v pořadí zvednutí.'));
+    speakersSync(store);
+    speakersTitle(store);
+    postClock();
+  };
+
   // Raised hands outside nominations. botc.app's session.raisedHands is a Map
   // in raise order: raising adds the user at the end, changing the hand icon
   // keeps their place, lowering removes them (so a re-raise goes last), and
@@ -876,6 +1111,7 @@
     postConn();
     store.subscribe((mutation) => {
       if (CONN_MUTATIONS.has(mutation.type)) postConn();
+      for (const hook of SHOW_HOOKS) { try { hook(store, mutation); } catch { /* a show must never break the subscriber */ } }
       // Vote clock ticks go out on their own, undebounced — a full state
       // rebuild per tick would be wasted work and lag the hand.
       if (mutation.type.startsWith('vote/')) {
@@ -951,6 +1187,11 @@
     // Liveness check from the background: the answer proves this bridge (not
     // just the injector) is alive, and carries the app's connection state.
     if (event.data?.type === 'PING') { postConn(); return; }
+    if (event.data?.type === 'SHOW') {
+      if (event.data.lang === 'cs' || event.data.lang === 'en') showLang = event.data.lang;
+      try { Promise.resolve(SHOWS[event.data.kind]?.(event.data)).catch(() => {}); } catch { /* page not ready or store unavailable */ }
+      return;
+    }
     if (event.data?.type === 'SEND_SIGNAL') {
       try {
         const store = getStore();
