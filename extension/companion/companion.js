@@ -5215,6 +5215,7 @@ function initSignalPanel() {
   };
   document.getElementById('players-remove-empty-btn')?.addEventListener('click', removeEmptySeats);
   document.getElementById('players-shut-up-btn')?.addEventListener('click', () => sendBg({ type: 'SHUT_UP' }));
+  document.getElementById('players-mark-tease-btn')?.addEventListener('click', () => sendBg({ type: 'MARK_TEASE' }));
 
   document.getElementById('players-nominate-btn')?.addEventListener('click', () => setPlayerActionMode('nominate'));
   document.getElementById('players-swap-btn')?.addEventListener('click', () => setPlayerActionMode('swap'));
@@ -7070,6 +7071,23 @@ function updateShutUpButton() {
     : 'Add an empty seat that nominates itself under nominee focus, so nobody has the floor. Click again to scrap it and put things back');
 }
 
+// Mark tease: on while the mark is travelling; click again to put it back now.
+function updateMarkTeaseButton() {
+  const btn = document.getElementById('players-mark-tease-btn');
+  if (!btn) return;
+  const on = !!voteClock?.markTease;
+  btn.classList.toggle('toggle-btn-active', on);
+  const why = !voteClock ? 'Not connected to botc.app'
+    : on ? ''
+    : (currentState?.players ?? []).filter(p => p.id != null).length < 2 ? 'Needs at least two players'
+    : voteClock.nomination ? 'Close the open nomination first'
+    : voteClock.shutUp ? 'Shut up and listen is on'
+    : '';
+  btn.disabled = !!why;
+  btn.title = why || (on ? 'Put the mark back now'
+    : 'The execution mark travels round the circle, then goes back to whoever really has it (or to nobody)');
+}
+
 function wireVoteTarget() {
   document.getElementById('vt-minus')?.addEventListener('click', () => setVotesToExecute(votesToExecute() - 1));
   document.getElementById('vt-plus')?.addEventListener('click', () => setVotesToExecute(votesToExecute() + 1));
@@ -7321,6 +7339,7 @@ function renderNomHands() {
 
 function renderPlayers() {
   updateShutUpButton();
+  updateMarkTeaseButton();
   const table = document.getElementById('player-table');
   if (!table) return;
   const players = currentState?.players ?? [];
@@ -9909,7 +9928,7 @@ chrome.runtime.onMessage.addListener((message) => {
     }
     else if (payload.type === 'WS_RECV' || payload.type === 'WS_SEND') { appendWsEvent(payload); }
     else if (payload.type === 'CONN') { applyConn(payload.data); }
-    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); }
+    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateMarkTeaseButton(); }
     else if (payload.type === 'STALE_BRIDGE') { showStaleBridgeBanner(); }
     return;
   }
