@@ -2707,6 +2707,15 @@ function metaAlignBadgeHtml(meta) {
   return `<span class="meta-align-badge meta-${a}">${a === 'good' ? 'G' : 'E'}</span>`;
 }
 
+// Show: Dealing countdown (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'deal', order: 250, label: '🎴 Deal with a countdown',
+  tip: 'A 5-second countdown on the timer, a gong, then the characters are sent to everyone (botc.app\'s Send the characters). Every taken seat needs a character',
+  active: (shows) => shows.running === 'deal',
+  why: (vc) => (vc.nomination ? 'Close the open nomination first' : ''),
+  click: () => sendShow('deal'),
+});
+
 function measureMaxRoleChipWidth() {
   const roles = currentState?.roles ?? [];
   if (!roles.length) return 0;

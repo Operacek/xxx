@@ -2272,6 +2272,22 @@
   // while socket.io is still on its HTTP long-polling transport.
   // `ping` is the app's last round trip in ms: -1 never measured, 0 disconnected.
   let hookedSockets = 0;
+  // ── Show: Dealing countdown ──
+  // "🎴 Characters in 5… 4… 3…" on the timer, a gong, then the app's own
+  // Send the characters. Only when every taken seat has a character.
+  SHOWS.deal = () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'deal') { showEnd(); return; }
+    const players = store.state.players?.players ?? [];
+    const taken = players.filter(p => p?.id != null);
+    if (!taken.length || taken.some(p => !p.role?.id) || store.state.vote?.nomination) return;
+    showBegin(store, 'deal');
+    for (let i = 5; i >= 1; i--) showLater((s) => showTitle(s, tr(`🎴 Characters in ${i}…`, `🎴 Postavy za ${i}…`), 2500), (5 - i) * 1000);
+    showLater((s) => { showGong(s); showTitle(s, tr('🎴 Here they come!', '🎴 Tady jsou!'), 4000); return s.dispatch('game/distributeRoles'); }, 5000);
+    showLater(() => showEnd(), 8000);
+  };
+
   const connOf = () => {
     const s = getStore()?.state?.session;
     return {
