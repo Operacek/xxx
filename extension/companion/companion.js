@@ -6945,6 +6945,7 @@ function updateVoteDrive() {
   const handsFree = !inProgress && vc.locked <= 0 && vc.locked !== -1;
   document.getElementById('vd-hands').hidden = !handsFree;
   document.getElementById('vd-hand-pick').classList.toggle('toggle-btn-active', playerActionMode === 'hand');
+  document.getElementById('vd-wave').classList.toggle('toggle-btn-active', vc.handFx === 'wave');
   if (!handsFree && playerActionMode === 'hand') setPlayerActionMode('hand'); // toggles off
 
   const mark = document.getElementById('vd-mark');
@@ -6982,6 +6983,7 @@ function wireVoteDrive() {
   on('vd-fwd', () => sendVoteDrive('step', { delta: 1 }));
   on('vd-point', () => setPlayerActionMode('point'));
   on('vd-hand-pick', () => setPlayerActionMode('hand'));
+  on('vd-wave', () => sendVoteDrive('wave'));
   on('vd-finish', () => sendVoteDrive('finish'));
   on('vd-release', () => sendVoteDrive('release'));
   const slider = document.getElementById('vd-speed');
