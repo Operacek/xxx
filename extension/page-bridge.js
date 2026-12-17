@@ -2130,6 +2130,40 @@
 
   // ── Watch localStorage ────────────────────────────────────────────────────
 
+  // ── Show: Nobody hangs today ──
+  // When a day turns to night with nobody marked for execution and nobody
+  // having died that day, a gong and "🌙 Nobody hangs today" on the timer
+  // for a few seconds. Only while switched on, never over another show.
+  let noVictimAuto = true;
+  let nvDay = null; // { marked, deadAtStart, phase } for the day under way
+  const nvState = (store) => {
+    const players = (store.state.players?.players ?? []).filter(p => p?.id != null);
+    return { marked: players.some(p => p.status?.includes?.('marked')), dead: players.filter(p => p.status?.includes?.('dead')).length };
+  };
+  SHOW_HOOKS.push((store, mutation) => {
+    const game = store.state.game;
+    if (!game?.isRunning) { nvDay = null; return; }
+    const night = store.getters['game/isNight'];
+    if (mutation.type.startsWith('game/') && night && nvDay && nvDay.phase !== game.phase) {
+      const day = nvDay;
+      nvDay = null;
+      const now = nvState(store);
+      if (!noVictimAuto || !showIsST(store) || showRun || day.marked || now.dead > day.deadAtStart) return;
+      showBegin(store, 'noVictim');
+      showGong(store);
+      showTitle(store, tr('🌙 Nobody hangs today', '🌙 Dnes nikdo nevisí'), 8000);
+      showLater(() => showEnd(), 6000);
+      return;
+    }
+    if (night) return;
+    const now = nvState(store);
+    if (!nvDay || nvDay.phase !== game.phase) nvDay = { phase: game.phase, deadAtStart: now.dead, marked: false };
+    // The mark as it stood before this change — the phase change itself may clear it.
+    if (!mutation.type.startsWith('game/')) nvDay.marked = nvDay.marked || now.marked;
+  });
+  SHOW_STATE.noVictim = () => ({ auto: noVictimAuto });
+  SHOWS.noVictim = ({ value }) => { noVictimAuto = !!value; postClock(); };
+
   let debounceTimer = null;
   // ── Show: MVP vote ──
   // A hand poll round the table for the player of the game; the winner (or

@@ -1752,6 +1752,14 @@ function cellColorId(player, phases) {
   return id;
 }
 
+// Show: Nobody hangs today (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'noVictim', order: 210, label: '🌙 Nobody hangs today', independent: true,
+  tip: 'While on: when a day ends with nobody marked and nobody dead that day, a gong and "🌙 Nobody hangs today" on the timer',
+  active: (shows) => !!shows.noVictim?.auto,
+  click: () => sendShow('noVictim', { value: !voteClock?.shows?.noVictim?.auto }),
+});
+
 function applyCellColorClass(cell, player, phases) {
   Object.keys(CELL_COLORS).forEach(id => cell.classList.remove(`cc-cell-${id}`));
   const id = cellColorId(player, phases);
