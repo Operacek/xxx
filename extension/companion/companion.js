@@ -608,6 +608,14 @@ function nominationAt(ts) {
 const isDefaultSeatName = (name) => typeof name === 'string' && /^seat \d+$/i.test(name.trim());
 const displayName = (p, seat) => (p?.name && !isDefaultSeatName(p.name)) ? p.name : `Seat ${(seat ?? p?.seat ?? -1) + 1}`;
 
+// Show: Rest in peace (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'rip', order: 110, label: '🪦 Rest in peace', independent: true,
+  tip: 'While on: a player who dies by day gets "🪦 Rest in peace, X" on the timer for a few seconds',
+  active: (shows) => !!shows.rip?.auto,
+  click: () => sendShow('rip', { value: !voteClock?.shows?.rip?.auto }),
+});
+
 function seatName(seat) {
   if (!currentState?.players) return `Seat ${seat + 1}`;
   const p = currentState.players.find(p => p.seat === seat);

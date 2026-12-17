@@ -53,7 +53,7 @@
   const SHOW_HOOKS = [];
   let showLang = 'en'; // language of what the table sees: 'en' | 'cs'
   const tr = (en, cs) => (showLang === 'cs' ? cs : en);
-  let showRun = null; // { kind, timers: Set, prevTimer, onEnd, info }
+  let showRun = null; // { kind, timers: Set, prevTimer, onEnd, info, restoreTimer }
 
   const showIsST = (store) => !!store?.getters?.['user/isStoryteller'];
   const showGong = (store) => store.dispatch('session/triggerHook', { name: 'attention-gong', delay: 1000 });
@@ -87,6 +87,36 @@
     return showOccupied(store).filter(seat => ids.has(String(players[seat].id)));
   };
 
+  // Seats. Other tricks hold their seat as an empty one (Shut up and listen,
+  // the wheel…), so seat shows only start with no empty seat and no open
+  // nomination, and any empty seat left when they end is theirs to remove.
+  const showEmpties = (store) => (store.state.players?.players ?? []).flatMap((p, i) => (p?.id == null ? [i] : []));
+  const showSeatsFree = (store) => !store.state.vote?.nomination && !showEmpties(store).length && seatCount(store) >= 2;
+  const showDropEmpties = (store, upTo) => {
+    const empties = showEmpties(store);
+    if (empties.length && empties.length <= upTo) store.dispatch('players/removePlayers', empties);
+  };
+  // Moves the seat at `from` to `to` (both ends included), the rest closing up.
+  const showMoveSeat = (store, from, to) => {
+    const order = [...Array(seatCount(store)).keys()];
+    order.splice(to, 0, order.splice(from, 1)[0]);
+    return store.dispatch('players/movePlayers', order);
+  };
+  // An empty seat walks the circle: added at the end, then one place along
+  // `moves` (-1 / +1) every stepMs. The show removes it when it ends.
+  const showWalkEmpty = (moves, stepMs, startMs = 0) => {
+    let at = -1;
+    showLater(async (s) => { await s.dispatch('players/addPlayer'); at = seatCount(s) - 1; }, startMs);
+    moves.forEach((d, i) => showLater((s) => {
+      const to = at + d;
+      if (at < 0 || to < 0 || to >= seatCount(s) || s.state.players.players[at]?.id != null) return;
+      const from = at;
+      at = to;
+      return showMoveSeat(s, from, to);
+    }, startMs + 400 + i * stepMs));
+    return startMs + 400 + moves.length * stepMs;
+  };
+
   const showEnd = () => {
     const run = showRun;
     if (!run) return;
@@ -95,13 +125,13 @@
     const store = getStore();
     if (store) {
       try { run.onEnd?.(store, run); } catch { /* put the timer back regardless */ }
-      showSetTimer(store, run.prevTimer);
+      if (run.restoreTimer) showSetTimer(store, run.prevTimer);
     }
     postClock();
   };
   const showBegin = (store, kind, onEnd = null) => {
     showEnd();
-    showRun = { kind, timers: new Set(), prevTimer: showTimerOf(store), onEnd, info: null };
+    showRun = { kind, timers: new Set(), prevTimer: showTimerOf(store), onEnd, info: null, restoreTimer: true };
     postClock();
     return showRun;
   };
@@ -206,6 +236,35 @@
     role: roleIdOf(rem?.role),
     flags: Array.isArray(rem?.flags) ? [...rem.flags] : [],
   }));
+  // ── Show: Rest in peace ──
+  // A player who dies by day (and is still dead a few seconds later — a quick
+  // flicker or a misclick doesn't count) gets "🪦 Rest in peace, X" on the
+  // timer for a few seconds. Only while switched on, and never over a show.
+  let ripAuto = true;
+  let ripDead = null; // Set of userIds dead at the last look (null until primed)
+  const RIP_CONFIRM_MS = 2500;
+  const RIP_SHOW_MS = 5000;
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!mutation.type.startsWith('players/') && !mutation.type.startsWith('game/')) return;
+    const players = store.state.players?.players ?? [];
+    const dead = new Set(players.flatMap(p => (p?.id != null && p.status?.includes?.('dead') ? [String(p.id)] : [])));
+    const fresh = ripDead ? [...dead].filter(id => !ripDead.has(id)) : [];
+    ripDead = dead;
+    if (!ripAuto || !fresh.length || !store.state.game?.isRunning || store.getters['game/isNight']) return;
+    setTimeout(() => {
+      const s = getStore();
+      if (!s || showRun || !showIsST(s) || s.getters['game/isNight']) return;
+      const ps = s.state.players?.players ?? [];
+      const seats = fresh.map(id => ps.findIndex(p => String(p?.id) === id)).filter(i => i >= 0 && ps[i].status?.includes?.('dead'));
+      if (!seats.length) return;
+      showBegin(s, 'rip');
+      showTitle(s, tr(`🪦 Rest in peace, ${seats.map(i => showName(s, i)).join(', ')}`, `🪦 Odpočívej v pokoji, ${seats.map(i => showName(s, i)).join(', ')}`), RIP_SHOW_MS + 1500);
+      showLater(() => showEnd(), RIP_SHOW_MS);
+    }, RIP_CONFIRM_MS);
+  });
+  SHOW_STATE.rip = () => ({ auto: ripAuto });
+  SHOWS.rip = ({ value }) => { ripAuto = !!value; postClock(); };
+
   const buildGrimoireSnapshot = (store) => {
     const mapToken = (p) => ({ role: roleIdOf(p?.role), reminders: mapReminders(p?.reminders) });
     return {
