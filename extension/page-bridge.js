@@ -534,6 +534,25 @@
     postClock();
   };
 
+  // ── Hands (storyteller) ──
+  // Until the count starts, hands are only a show of intent: nothing counts
+  // before the clock locks a seat. So while a nomination is open and not yet
+  // being counted, the storyteller can move hands too — botc.app sends each
+  // change to everyone as a `vote` frame, like a player clicking their own.
+  const handsFree = (v) => Array.isArray(v?.nomination) && !v.isInProgress && (v.locked ?? 0) <= 0 && v.locked !== -1;
+  const handOf = (v, seat) => Number(v.votes?.[seat]) || 0;
+  // Seats whose hand can go up: someone sits there, and a dead player still
+  // has their ghost vote (or the nominee is a traveller, where it isn't spent).
+  const canRaise = (store, seat) => {
+    const v = store.state.vote;
+    const players = store.state.players?.players ?? [];
+    const p = players[seat];
+    if (!p || p.id == null) return false;
+    const nomineeIsTraveller = players[v.nomination?.[1]]?.role?.team === 'traveller';
+    return !(p.status?.includes?.('voteless') && !nomineeIsTraveller);
+  };
+  const setHand = (store, seat, value) => store.commit('vote/castVote', { index: seat, value });
+
   const handleVoteDrive = (msg) => {
     const store = getStore();
     const v = store?.state?.vote;
@@ -654,6 +673,15 @@
       case 'close':
         closeNomination(store);
         break;
+      case 'hand': {
+        // Raise or lower one player's hand — before the count only. A raised
+        // hand stays up into the count unless its player lowers it.
+        const seat = Number(msg.seat);
+        if (!handsFree(v) || !Number.isInteger(seat) || seat < 0 || seat >= n) return;
+        if (handOf(v, seat)) setHand(store, seat, 0);
+        else if (canRaise(store, seat)) setHand(store, seat, 1);
+        break;
+      }
       case 'next-phase':
         // Accusation & defense: accusation (-3) → defense (-2) → open chat (0).
         if (v.locked === -3) store.commit('vote/lockVote', -2);
