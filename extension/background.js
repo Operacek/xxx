@@ -821,7 +821,7 @@ chrome.runtime.onStartup.addListener(() => { connectToTabs(); });
 
 // Companion commands (storyteller, and the player's VOTE_PLAN) relayed verbatim to the active botc.app tab's bridge.
 const COMPANION_COMMANDS = new Set([
-  'SEND_SIGNAL', 'SET_TIMER', 'PAUSE_TIMER', 'VOTE_DRIVE', 'SHUT_UP', 'SET_HIGHSCORE', 'END_GAME', 'GONG',
+  'SEND_SIGNAL', 'SET_TIMER', 'PAUSE_TIMER', 'VOTE_DRIVE', 'SHUT_UP', 'FUN', 'SET_HIGHSCORE', 'END_GAME', 'GONG',
   'ADD_SEAT', 'SHUFFLE_SEATS', 'REMOVE_EMPTY_SEATS',
   'BECOME_STORYTELLER', 'STEP_DOWN_STORYTELLER', 'LOAD_CUSTOM_SCRIPT',
   'NEXT_PHASE', 'NOMINATE', 'REMOVE_SEAT', 'CLEAR_GRIMOIRE', 'SET_PLAYER_PROPERTY', 'SYNC_REMINDER',
