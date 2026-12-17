@@ -265,6 +265,15 @@
       case 'stutter':
         // Random gaps, but the swing itself stays at the set speed.
         return clampMs(DRIVE_MIN_MS + Math.random() * 2750);
+      case 'finale': {
+        // Normal pace until the last two voters before the nominee, then the
+        // hand crawls, and lingers on the nominee before the count closes.
+        const locked = store.state.vote.locked;
+        const n = seatCount(store);
+        if (locked >= n) return clampMs(Math.max(3000, drive.speed * 3));
+        if (locked >= n - 2) return clampMs(Math.max(2000, drive.speed * 2));
+        return drive.speed;
+      }
       default:
         return drive.speed;
     }
