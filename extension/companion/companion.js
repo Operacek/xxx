@@ -28,7 +28,7 @@ let mergePhases = true; // notes grid: one column per round (Night N + Day N) in
 let stGridLocked = true; // storyteller notes grid: Role / Align can't change the game until unlocked
 let openPlayerTimelineName = null;
 let cellTokens = {};
-let playerActionMode = null; // null | 'nominate' | 'swap' | 'mark' | 'point' | 'attorney'
+let playerActionMode = null; // null | 'nominate' | 'swap' | 'mark' | 'point' | 'attorney' | 'hand'
 let playerActionPickedSeat = null; // first seat picked during 'swap'/'nominate' mode
 let lastGameEndKey = null; // the game end Nominate was last switched off for
 let hoveredSeat = null; // seat under the cursor, for the nomination hand preview
@@ -6868,7 +6868,7 @@ function updateVoteDrive() {
   if (seatActions) seatActions.hidden = show;
   if (!show) {
     // Seat-picking modes that only make sense with a nomination open.
-    if (playerActionMode === 'point' || playerActionMode === 'attorney') setPlayerActionMode(playerActionMode); // toggles off
+    if (['point', 'attorney', 'hand'].includes(playerActionMode)) setPlayerActionMode(playerActionMode); // toggles off
     return;
   }
   const n = currentState?.players?.length ?? 0;
@@ -6941,6 +6941,11 @@ function updateVoteDrive() {
   for (const id of ['vd-reset', 'vd-back', 'vd-fwd', 'vd-point', 'vd-finish']) {
     document.getElementById(id).hidden = !inProgress;
   }
+  // Hand tricks: only before the count (nothing is locked yet).
+  const handsFree = !inProgress && vc.locked <= 0 && vc.locked !== -1;
+  document.getElementById('vd-hands').hidden = !handsFree;
+  document.getElementById('vd-hand-pick').classList.toggle('toggle-btn-active', playerActionMode === 'hand');
+  if (!handsFree && playerActionMode === 'hand') setPlayerActionMode('hand'); // toggles off
 
   const mark = document.getElementById('vd-mark');
   // Mark is for after the count; during it the middle shows Pause/Reset/Close.
@@ -6953,7 +6958,7 @@ function updateVoteDrive() {
     : unmark ? 'Ties the marked player: removes the mark and closes the nomination'
     : 'Mark the nominee for execution and close the nomination';
   document.getElementById('vd-point').classList.toggle('toggle-btn-active', playerActionMode === 'point');
-  document.getElementById('player-table')?.classList.toggle('picking-point', playerActionMode === 'point' || playerActionMode === 'attorney');
+  document.getElementById('player-table')?.classList.toggle('picking-point', ['point', 'attorney', 'hand'].includes(playerActionMode));
   if (!inProgress && playerActionMode === 'point') setPlayerActionMode('point');
   document.getElementById('vd-release').hidden = !driving;
 
@@ -6976,6 +6981,7 @@ function wireVoteDrive() {
   on('vd-back', () => sendVoteDrive('step', { delta: -1 }));
   on('vd-fwd', () => sendVoteDrive('step', { delta: 1 }));
   on('vd-point', () => setPlayerActionMode('point'));
+  on('vd-hand-pick', () => setPlayerActionMode('hand'));
   on('vd-finish', () => sendVoteDrive('finish'));
   on('vd-release', () => sendVoteDrive('release'));
   const slider = document.getElementById('vd-speed');
@@ -7672,6 +7678,11 @@ function awaitingNomination() {
 }
 
 function handlePlayerActionPick(seat) {
+  if (playerActionMode === 'hand') {
+    // Stays on, so several hands can be flipped in a row.
+    sendVoteDrive('hand', { seat });
+    return;
+  }
   if (playerActionMode === 'point') {
     // Stays on, so the hand can be thrown around seat after seat.
     sendVoteDrive('point', { seat });
