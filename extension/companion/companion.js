@@ -6940,6 +6940,10 @@ function updateVoteDrive() {
   for (const id of ['vd-reset', 'vd-back', 'vd-fwd', 'vd-point', 'vd-finish']) {
     document.getElementById(id).hidden = !inProgress;
   }
+  // Hand tricks: only before the count (nothing is locked yet).
+  const handsFree = !inProgress && vc.locked <= 0 && vc.locked !== -1;
+  document.getElementById('vd-hands').hidden = !handsFree;
+  document.getElementById('vd-wave').classList.toggle('toggle-btn-active', vc.handFx === 'wave');
 
   const mark = document.getElementById('vd-mark');
   // Mark is for after the count; during it the middle shows Pause/Reset/Close.
@@ -6975,6 +6979,7 @@ function wireVoteDrive() {
   on('vd-back', () => sendVoteDrive('step', { delta: -1 }));
   on('vd-fwd', () => sendVoteDrive('step', { delta: 1 }));
   on('vd-point', () => setPlayerActionMode('point'));
+  on('vd-wave', () => sendVoteDrive('wave'));
   on('vd-finish', () => sendVoteDrive('finish'));
   on('vd-release', () => sendVoteDrive('release'));
   const slider = document.getElementById('vd-speed');
