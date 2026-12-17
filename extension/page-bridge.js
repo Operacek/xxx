@@ -636,11 +636,35 @@
     postClock();
   };
 
+  // The socket.io connection the app sends its own `message` frames on, and
+  // the prefix those frames carry ("42", or "42/namespace,"). Learnt from the
+  // app's outgoing traffic in the WebSocket hook below.
+  const sockOut = { ws: null, prefix: null };
+  const learnSocketFrame = (ws, data) => {
+    if (typeof data !== 'string') return;
+    const m = /^(42(?:\/[^,[]*,)?)\["message",/.exec(data);
+    if (m) { sockOut.ws = ws; sockOut.prefix = m[1]; }
+  };
+
+  // Puts a player's hand up or down for everyone. botc.app's storyteller
+  // client never sends its own castVote commits (only players send `vote`),
+  // but every client accepts a `vote` frame from a storyteller for any seat —
+  // so the frame goes out by hand, framed exactly like the app's own
+  // sendMessage('vote', [seat, value]), and the local store gets the same
+  // commit. Used by setHand (the hand tricks below), only before the count.
+  const sendVote = (store, seat, value) => {
+    const { ws, prefix } = sockOut;
+    if (!ws || ws.readyState !== 1 || !prefix) return false;
+    store.commit('vote/castVote', { index: seat, value });
+    ws.send(prefix + JSON.stringify(['message', 'vote', [seat, value]]));
+    return true;
+  };
+
   // ── Hands (storyteller) ──
   // Until the count starts, hands are only a show of intent: nothing counts
   // before the clock locks a seat. So while a nomination is open and not yet
-  // being counted, the storyteller can move hands too — botc.app sends each
-  // change to everyone as a `vote` frame, like a player clicking their own.
+  // being counted, the storyteller can move hands too — each change goes to
+  // everyone as a storyteller `vote` frame (see setHand).
   const handsFree = (v) => Array.isArray(v?.nomination) && !v.isInProgress && (v.locked ?? 0) <= 0 && v.locked !== -1;
   const handOf = (v, seat) => Number(v.votes?.[seat]) || 0;
   // Seats whose hand can go up: someone sits there, and a dead player still
@@ -653,7 +677,10 @@
     const nomineeIsTraveller = players[v.nomination?.[1]]?.role?.team === 'traveller';
     return !(p.status?.includes?.('voteless') && !nomineeIsTraveller);
   };
-  const setHand = (store, seat, value) => store.commit('vote/castVote', { index: seat, value });
+  // A storyteller's castVote commit stays on their own screen (botc.app only
+  // sends a player's own hand), so it goes out as a storyteller `vote` frame,
+  // which every client accepts for any seat (sendVote above).
+  const setHand = (store, seat, value) => { if (!sendVote(store, seat, value)) store.commit('vote/castVote', { index: seat, value }); };
 
   // Hand tricks: a few seconds of moving hands, then each one goes back to
   // what it was — unless its player moved it in the meantime, which wins.
@@ -1654,6 +1681,7 @@
       let parsed;
       try { parsed = JSON.parse(data); } catch { parsed = data; }
       post({ type: 'WS_SEND', url, data: parsed });
+      learnSocketFrame(ws, data);
       return _send(data);
     };
 
