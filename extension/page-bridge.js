@@ -125,6 +125,9 @@
       // been changed in botc.app's settings).
       drive: { active: drive.active, pattern: drive.pattern, speed: drive.active ? drive.speed : v.speed },
       shutUp: !!shutUp,
+      handFx: handFx?.kind ?? null,
+      carousel: !!carousel,
+      markTease: !!markTease,
       wheel: wheel && { status: wheel.status, target: wheel.target },
     };
   };
@@ -407,7 +410,7 @@
     // An open nomination is overridden — closed the app's way (logged only if
     // it was counted) — but not one whose count is under way.
     const counting = v.isInProgress || (v.nomination && v.locked > 0 && v.locked <= n);
-    if (counting || wheel || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
+    if (counting || wheel || carousel || markTease || npcs.some(r => r?.id === 'bigwig') || n >= MAX_SEATS) return;
     const prevType = v.nominationType ?? 'regular';
     if (v.nomination) closeNomination(store);
     await store.dispatch('players/addPlayer');
@@ -507,7 +510,7 @@
     if (wheel) { await wheelFinish(store); return; }
     const players = () => store.state.players?.players ?? [];
     const npcs = store.state.players?.npcs ?? [];
-    if (v.nomination || shutUp || players().length >= MAX_SEATS || npcs.some(r => r?.id === 'bigwig')) return;
+    if (v.nomination || shutUp || carousel || markTease || players().length >= MAX_SEATS || npcs.some(r => r?.id === 'bigwig')) return;
     if (players().filter(p => p?.id != null).length < 2) return;
     const prevType = v.nominationType ?? 'regular';
     const prevSpeed = v.speed;
@@ -532,6 +535,201 @@
     wheel = { seat, prevType, prevSpeed, offset: (target - seat + n) % n, target: null, status: 'spinning', timerId: null };
     wheelSchedule(store, wheelTick, 1000);
     postClock();
+  };
+
+  // ── Carousel ──
+  // Everyone moves one seat clockwise, again and again, until they're back
+  // where they started: a full lap, so the seating is unchanged at the end.
+  // Clicking again finishes the lap in one jump. It waits while a nomination
+  // is open (seats moving under it would scramble it) and gives up if a seat
+  // is added or removed, since the lap no longer adds up.
+  const CAROUSEL_STEP_MS = 700;
+  let carousel = null; // { n, left, timer }
+  const rotateSeats = (store, n, steps) => {
+    // movePlayers takes order[newSeat] = oldSeat; clockwise = the seat after yours.
+    store.dispatch('players/movePlayers', Array.from({ length: n }, (_, j) => (j - steps % n + n) % n));
+  };
+  const carouselTick = () => {
+    const store = getStore();
+    const c = carousel;
+    if (!store || !c) return;
+    if (seatCount(store) !== c.n) { carousel = null; postClock(); return; }
+    if (!store.state.vote?.nomination) {
+      rotateSeats(store, c.n, 1);
+      c.left--;
+    }
+    if (c.left <= 0) { carousel = null; postClock(); return; }
+    c.timer = setTimeout(carouselTick, CAROUSEL_STEP_MS);
+  };
+  const handleCarousel = () => {
+    const store = getStore();
+    if (!store) return;
+    if (carousel) {
+      const { n, left, timer } = carousel;
+      clearTimeout(timer);
+      carousel = null;
+      if (seatCount(store) === n && left > 0 && !store.state.vote?.nomination) rotateSeats(store, n, left);
+      postClock();
+      return;
+    }
+    const n = seatCount(store);
+    if (n < 2 || store.state.vote?.nomination || wheel || shutUp || markTease) return;
+    carousel = { n, left: n, timer: null };
+    carouselTick();
+    postClock();
+  };
+
+  // ── Mark tease ──
+  // The execution mark travels round the circle seat by seat — one and a half
+  // laps, slowing down — then goes back to whoever really has it, or to
+  // nobody. Moved the same way as the panel's Mark mode: the seat's status.
+  // Only between nominations (a closing nomination is what marks someone);
+  // stops and puts the mark back if one opens or a seat comes or goes.
+  const TEASE_FAST_MS = 120;
+  const TEASE_SLOW_MS = 650;
+  let markTease = null; // { home, at, n, seats, step, timer }
+  const setMarked = (store, seat, on) => {
+    const player = store.state.players?.players?.[seat];
+    if (!player) return;
+    const status = (player.status ?? []).filter(x => x !== 'marked');
+    if (on === (player.status ?? []).includes('marked')) return;
+    store.commit('players/updatePlayer', { player, property: 'status', value: on ? [...status, 'marked'] : status });
+  };
+  const teaseEnd = (store) => {
+    const t = markTease;
+    if (!t) return;
+    markTease = null;
+    clearTimeout(t.timer);
+    if (seatCount(store) === t.n) {
+      if (t.at >= 0 && t.at !== t.home) setMarked(store, t.at, false);
+      if (t.home >= 0) setMarked(store, t.home, true);
+    }
+    postClock();
+  };
+  const teaseTick = () => {
+    const store = getStore();
+    const t = markTease;
+    if (!store || !t) return;
+    if (store.state.vote?.nomination || seatCount(store) !== t.n || t.step >= t.seats.length) { teaseEnd(store); return; }
+    if (t.at >= 0) setMarked(store, t.at, false);
+    t.at = t.seats[t.step++];
+    setMarked(store, t.at, true);
+    const delay = TEASE_FAST_MS + (TEASE_SLOW_MS - TEASE_FAST_MS) * (t.step / t.seats.length) ** 2;
+    t.timer = setTimeout(teaseTick, Math.round(delay));
+  };
+  const handleMarkTease = () => {
+    const store = getStore();
+    if (!store) return;
+    if (markTease) { teaseEnd(store); return; }
+    const players = store.state.players?.players ?? [];
+    const n = players.length;
+    if (store.state.vote?.nomination || carousel || wheel || shutUp) return;
+    const occupied = players.flatMap((p, i) => (p?.id != null ? [i] : []));
+    if (occupied.length < 2) return;
+    const home = players.findIndex(p => p?.status?.includes?.('marked'));
+    // From the seat after the marked one (or the top), one and a half laps.
+    const from = occupied.findIndex(i => i > home);
+    const lap = [...occupied.slice(Math.max(0, from)), ...occupied.slice(0, Math.max(0, from))];
+    const seats = [...lap, ...lap.slice(0, Math.ceil(lap.length / 2))];
+    markTease = { home, at: home, n, seats, step: 0, timer: null };
+    teaseTick();
+    postClock();
+  };
+
+  // ── Hands (storyteller) ──
+  // Until the count starts, hands are only a show of intent: nothing counts
+  // before the clock locks a seat. So while a nomination is open and not yet
+  // being counted, the storyteller can move hands too — botc.app sends each
+  // change to everyone as a `vote` frame, like a player clicking their own.
+  const handsFree = (v) => Array.isArray(v?.nomination) && !v.isInProgress && (v.locked ?? 0) <= 0 && v.locked !== -1;
+  const handOf = (v, seat) => Number(v.votes?.[seat]) || 0;
+  // Seats whose hand can go up: someone sits there, and a dead player still
+  // has their ghost vote (or the nominee is a traveller, where it isn't spent).
+  const canRaise = (store, seat) => {
+    const v = store.state.vote;
+    const players = store.state.players?.players ?? [];
+    const p = players[seat];
+    if (!p || p.id == null) return false;
+    const nomineeIsTraveller = players[v.nomination?.[1]]?.role?.team === 'traveller';
+    return !(p.status?.includes?.('voteless') && !nomineeIsTraveller);
+  };
+  const setHand = (store, seat, value) => store.commit('vote/castVote', { index: seat, value });
+
+  // Hand tricks: a few seconds of moving hands, then each one goes back to
+  // what it was — unless its player moved it in the meantime, which wins.
+  // If the count starts or the nomination closes mid-trick, it stops and
+  // puts the hands back at once (checkHandFx), before the clock locks anyone.
+  // Clicking any trick while one runs stops it the same way.
+  let handFx = null; // { kind, nomKey, touched: Map(seat → { orig, set }), timer }
+  const fxSet = (store, seat, value) => {
+    const v = store.state.vote;
+    if (!handFx.touched.has(seat)) handFx.touched.set(seat, { orig: handOf(v, seat), set: null });
+    handFx.touched.get(seat).set = value;
+    if (handOf(v, seat) !== value) setHand(store, seat, value);
+  };
+  const fxRestore = (store, seat) => fxSet(store, seat, handFx.touched.get(seat)?.orig ?? handOf(store.state.vote, seat));
+  const fxStop = (store) => {
+    const fx = handFx;
+    if (!fx) return;
+    handFx = null;
+    clearTimeout(fx.timer);
+    const v = store.state.vote;
+    if (nomKeyOf(v) === fx.nomKey) {
+      for (const [seat, { orig, set }] of fx.touched) {
+        if (set !== orig && handOf(v, seat) === set) setHand(store, seat, orig);
+      }
+    }
+    postClock();
+  };
+  const checkHandFx = (store) => {
+    const v = store.state.vote;
+    if (handFx && (!handsFree(v) || nomKeyOf(v) !== handFx.nomKey)) fxStop(store);
+  };
+  // Runs one step every `delay` ms, then puts everything back.
+  const fxRun = (store, kind, steps, delay) => {
+    handFx = { kind, nomKey: nomKeyOf(store.state.vote), touched: new Map(), timer: null };
+    let i = 0;
+    const tick = () => {
+      const s = getStore();
+      if (!s || handFx?.kind !== kind) return;
+      if (i >= steps.length) { fxStop(s); return; }
+      steps[i++](s);
+      if (handFx) handFx.timer = setTimeout(tick, delay);
+    };
+    tick();
+    postClock();
+  };
+  // Occupied seats from the one after the nominee, clockwise — the clock's order.
+  const seatsFromNominee = (store) => {
+    const n = seatCount(store);
+    const nominee = store.state.vote.nomination[1];
+    return Array.from({ length: n }, (_, j) => (nominee + 1 + j) % n).filter(seat => canRaise(store, seat));
+  };
+
+  // Mexican wave: hands go up round the circle in the clock's order, each
+  // dropping back two seats later, so a little band of hands travels round.
+  const WAVE_STEP_MS = 160;
+  const WAVE_WIDTH = 2;
+  const startWave = (store) => {
+    const seats = seatsFromNominee(store);
+    const steps = Array.from({ length: seats.length + WAVE_WIDTH }, (_, k) => (s) => {
+      if (k < seats.length) fxSet(s, seats[k], 1);
+      if (k >= WAVE_WIDTH) fxRestore(s, seats[k - WAVE_WIDTH]);
+    });
+    fxRun(store, 'wave', steps, WAVE_STEP_MS);
+  };
+
+  // Hand roulette: random hands flick up and down for a few seconds.
+  const ROULETTE_STEP_MS = 140;
+  const ROULETTE_STEPS = 25;
+  const startRoulette = (store) => {
+    const seats = seatsFromNominee(store);
+    if (!seats.length) return;
+    const steps = Array.from({ length: ROULETTE_STEPS }, () => (s) => {
+      const seat = seats[Math.floor(Math.random() * seats.length)];
+      fxSet(s, seat, handOf(s.state.vote, seat) ? 0 : 1);
+    });
+    fxRun(store, 'roulette', steps, ROULETTE_STEP_MS);
   };
 
   const handleVoteDrive = (msg) => {
@@ -653,6 +851,23 @@
         break;
       case 'close':
         closeNomination(store);
+        break;
+      case 'hand': {
+        // Raise or lower one player's hand — before the count only. A raised
+        // hand stays up into the count unless its player lowers it.
+        const seat = Number(msg.seat);
+        if (!handsFree(v) || !Number.isInteger(seat) || seat < 0 || seat >= n) return;
+        if (handOf(v, seat)) setHand(store, seat, 0);
+        else if (canRaise(store, seat)) setHand(store, seat, 1);
+        break;
+      }
+      case 'wave':
+        if (handFx) { fxStop(store); break; }
+        if (handsFree(v)) startWave(store);
+        break;
+      case 'roulette':
+        if (handFx) { fxStop(store); break; }
+        if (handsFree(v)) startRoulette(store);
         break;
       case 'next-phase':
         // Accusation & defense: accusation (-3) → defense (-2) → open chat (0).
@@ -1063,6 +1278,7 @@
       // rebuild per tick would be wasted work and lag the hand.
       if (mutation.type.startsWith('vote/')) {
         checkVotePlan(store);
+        checkHandFx(store);
         checkWheel(store);
         post({ type: 'VOTE_CLOCK', data: voteClockOf() });
       }
@@ -1179,6 +1395,12 @@
     }
     if (event.data?.type === 'SHUT_UP') {
       handleShutUp().catch(() => { /* page not ready or store unavailable */ });
+    }
+    if (event.data?.type === 'MARK_TEASE') {
+      try { handleMarkTease(); } catch { /* page not ready or store unavailable */ }
+    }
+    if (event.data?.type === 'CAROUSEL') {
+      try { handleCarousel(); } catch { /* page not ready or store unavailable */ }
     }
     if (event.data?.type === 'WHEEL') {
       handleWheel().catch(() => { /* page not ready or store unavailable */ });

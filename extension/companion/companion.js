@@ -28,7 +28,7 @@ let mergePhases = true; // notes grid: one column per round (Night N + Day N) in
 let stGridLocked = true; // storyteller notes grid: Role / Align can't change the game until unlocked
 let openPlayerTimelineName = null;
 let cellTokens = {};
-let playerActionMode = null; // null | 'nominate' | 'swap' | 'mark' | 'point' | 'attorney'
+let playerActionMode = null; // null | 'nominate' | 'swap' | 'mark' | 'point' | 'attorney' | 'hand'
 let playerActionPickedSeat = null; // first seat picked during 'swap'/'nominate' mode
 let lastGameEndKey = null; // the game end Nominate was last switched off for
 let hoveredSeat = null; // seat under the cursor, for the nomination hand preview
@@ -5216,6 +5216,8 @@ function initSignalPanel() {
   document.getElementById('players-remove-empty-btn')?.addEventListener('click', removeEmptySeats);
   document.getElementById('players-shut-up-btn')?.addEventListener('click', () => sendBg({ type: 'SHUT_UP' }));
   document.getElementById('players-wheel-btn')?.addEventListener('click', () => sendBg({ type: 'WHEEL' }));
+  document.getElementById('players-carousel-btn')?.addEventListener('click', () => sendBg({ type: 'CAROUSEL' }));
+  document.getElementById('players-mark-tease-btn')?.addEventListener('click', () => sendBg({ type: 'MARK_TEASE' }));
 
   document.getElementById('players-nominate-btn')?.addEventListener('click', () => setPlayerActionMode('nominate'));
   document.getElementById('players-swap-btn')?.addEventListener('click', () => setPlayerActionMode('swap'));
@@ -6868,7 +6870,7 @@ function updateVoteDrive() {
   if (seatActions) seatActions.hidden = show;
   if (!show) {
     // Seat-picking modes that only make sense with a nomination open.
-    if (playerActionMode === 'point' || playerActionMode === 'attorney') setPlayerActionMode(playerActionMode); // toggles off
+    if (['point', 'attorney', 'hand'].includes(playerActionMode)) setPlayerActionMode(playerActionMode); // toggles off
     return;
   }
   const n = currentState?.players?.length ?? 0;
@@ -6941,6 +6943,13 @@ function updateVoteDrive() {
   for (const id of ['vd-reset', 'vd-back', 'vd-fwd', 'vd-point', 'vd-finish']) {
     document.getElementById(id).hidden = !inProgress;
   }
+  // Hand tricks: only before the count (nothing is locked yet).
+  const handsFree = !inProgress && vc.locked <= 0 && vc.locked !== -1;
+  document.getElementById('vd-hands').hidden = !handsFree;
+  document.getElementById('vd-hand-pick').classList.toggle('toggle-btn-active', playerActionMode === 'hand');
+  document.getElementById('vd-wave').classList.toggle('toggle-btn-active', vc.handFx === 'wave');
+  document.getElementById('vd-roulette').classList.toggle('toggle-btn-active', vc.handFx === 'roulette');
+  if (!handsFree && playerActionMode === 'hand') setPlayerActionMode('hand'); // toggles off
 
   const mark = document.getElementById('vd-mark');
   // Mark is for after the count; during it the middle shows Pause/Reset/Close.
@@ -6953,7 +6962,7 @@ function updateVoteDrive() {
     : unmark ? 'Ties the marked player: removes the mark and closes the nomination'
     : 'Mark the nominee for execution and close the nomination';
   document.getElementById('vd-point').classList.toggle('toggle-btn-active', playerActionMode === 'point');
-  document.getElementById('player-table')?.classList.toggle('picking-point', playerActionMode === 'point' || playerActionMode === 'attorney');
+  document.getElementById('player-table')?.classList.toggle('picking-point', ['point', 'attorney', 'hand'].includes(playerActionMode));
   if (!inProgress && playerActionMode === 'point') setPlayerActionMode('point');
   document.getElementById('vd-release').hidden = !driving;
 
@@ -6976,6 +6985,9 @@ function wireVoteDrive() {
   on('vd-back', () => sendVoteDrive('step', { delta: -1 }));
   on('vd-fwd', () => sendVoteDrive('step', { delta: 1 }));
   on('vd-point', () => setPlayerActionMode('point'));
+  on('vd-hand-pick', () => setPlayerActionMode('hand'));
+  on('vd-wave', () => sendVoteDrive('wave'));
+  on('vd-roulette', () => sendVoteDrive('roulette'));
   on('vd-finish', () => sendVoteDrive('finish'));
   on('vd-release', () => sendVoteDrive('release'));
   const slider = document.getElementById('vd-speed');
@@ -7069,6 +7081,44 @@ function updateShutUpButton() {
   btn.disabled = !!why;
   btn.title = why || (on ? 'Scrap the nomination, restore the nomination type and remove the seat'
     : 'Add an empty seat that nominates itself under nominee focus, so nobody has the floor. Click again to scrap it and put things back');
+}
+
+// Mark tease: on while the mark is travelling; click again to put it back now.
+function updateMarkTeaseButton() {
+  const btn = document.getElementById('players-mark-tease-btn');
+  if (!btn) return;
+  const on = !!voteClock?.markTease;
+  btn.classList.toggle('toggle-btn-active', on);
+  const why = !voteClock ? 'Not connected to botc.app'
+    : on ? ''
+    : (currentState?.players ?? []).filter(p => p.id != null).length < 2 ? 'Needs at least two players'
+    : voteClock.nomination ? 'Close the open nomination first'
+    : voteClock.carousel ? 'The carousel is running'
+    : voteClock.wheel ? 'The wheel of fortune is up'
+    : voteClock.shutUp ? 'Shut up and listen is on'
+    : '';
+  btn.disabled = !!why;
+  btn.title = why || (on ? 'Put the mark back now'
+    : 'The execution mark travels round the circle, then goes back to whoever really has it (or to nobody)');
+}
+
+// Carousel: on while the seats are going round; click again to finish the lap.
+function updateCarouselButton() {
+  const btn = document.getElementById('players-carousel-btn');
+  if (!btn) return;
+  const on = !!voteClock?.carousel;
+  btn.classList.toggle('toggle-btn-active', on);
+  const why = !voteClock ? 'Not connected to botc.app'
+    : on ? ''
+    : (currentState?.players?.length ?? 0) < 2 ? 'Needs at least two seats'
+    : voteClock.nomination ? 'Close the open nomination first'
+    : voteClock.wheel ? 'The wheel of fortune is up'
+    : voteClock.shutUp ? 'Shut up and listen is on'
+    : voteClock.markTease ? 'The mark tease is running'
+    : '';
+  btn.disabled = !!why;
+  btn.title = why || (on ? 'Finish the lap now: everyone straight back to their own seat'
+    : 'Everyone moves one seat clockwise, again and again, until they are back where they started');
 }
 
 // Wheel of fortune: on while the bridge holds its seat (spinning, then
@@ -7346,6 +7396,8 @@ function renderNomHands() {
 function renderPlayers() {
   updateShutUpButton();
   updateWheelButton();
+  updateCarouselButton();
+  updateMarkTeaseButton();
   const table = document.getElementById('player-table');
   if (!table) return;
   const players = currentState?.players ?? [];
@@ -7672,6 +7724,11 @@ function awaitingNomination() {
 }
 
 function handlePlayerActionPick(seat) {
+  if (playerActionMode === 'hand') {
+    // Stays on, so several hands can be flipped in a row.
+    sendVoteDrive('hand', { seat });
+    return;
+  }
   if (playerActionMode === 'point') {
     // Stays on, so the hand can be thrown around seat after seat.
     sendVoteDrive('point', { seat });
@@ -9934,7 +9991,7 @@ chrome.runtime.onMessage.addListener((message) => {
     }
     else if (payload.type === 'WS_RECV' || payload.type === 'WS_SEND') { appendWsEvent(payload); }
     else if (payload.type === 'CONN') { applyConn(payload.data); }
-    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); }
+    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); updateCarouselButton(); updateMarkTeaseButton(); }
     else if (payload.type === 'STALE_BRIDGE') { showStaleBridgeBanner(); }
     return;
   }
