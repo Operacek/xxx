@@ -1544,6 +1544,52 @@
       .filter(Boolean);
   };
 
+  // ── Show: First come, first seated ──
+  // Before the game: players raise their own hand, and Seat them puts them
+  // in seats 1, 2, 3… in the order the hands went up; everyone else keeps
+  // their order after them. Clicking the show again without seating cancels.
+  let firstCome = null; // [userId] in the order the hands went up
+  const firstComeSync = (store) => {
+    if (!firstCome) return;
+    const raised = new Set(showRaised(store).map(seat => String(store.state.players.players[seat].id)));
+    const before = firstCome.join();
+    firstCome = firstCome.filter(id => raised.has(id));
+    for (const id of raised) if (!firstCome.includes(id)) firstCome.push(id);
+    if (firstCome.join() !== before) {
+      const names = firstCome.map(id => showName(store, store.state.players.players.findIndex(p => String(p?.id) === id)));
+      showRun.info = { order: names };
+      showTitle(store, names.length ? `🪑 ${names.slice(0, 6).join(' · ')}${names.length > 6 ? ' …' : ''}` : tr('🪑 Raise your hand to pick your seat', '🪑 Zvedni ruku a vyber si místo'), 10 * 60 * 1000);
+      postClock();
+    }
+  };
+  SHOW_HOOKS.push((store, mutation) => {
+    if (showRun?.kind === 'firstCome' && (mutation.type === 'session/raiseHand' || mutation.type === 'session/setRaisedHands')) firstComeSync(store);
+  });
+  SHOWS.firstCome = async ({ action }) => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (action === 'seat') {
+      if (showRun?.kind !== 'firstCome' || store.state.game?.isRunning || store.state.vote?.nomination) return;
+      const players = store.state.players?.players ?? [];
+      const firsts = firstCome.map(id => players.findIndex(p => String(p?.id) === id)).filter(i => i >= 0);
+      const rest = [...players.keys()].filter(i => !firsts.includes(i));
+      const names = firsts.map(seat => showName(store, seat));
+      await store.dispatch('players/movePlayers', [...firsts, ...rest]);
+      showSay(tr(`🪑 Seated: ${names.join(', ')}`, `🪑 Usazeni: ${names.join(', ')}`));
+      showEnd();
+      return;
+    }
+    if (showRun?.kind === 'firstCome') { showEnd(); return; }
+    if (store.state.game?.isRunning) return;
+    showBegin(store, 'firstCome', () => { firstCome = null; });
+    firstCome = [];
+    showGong(store);
+    showSay(tr('🪑 Raise your hand: you will be seated in the order you raised it.', '🪑 Zvedněte ruku: usadím vás v pořadí, v jakém ji zvednete.'));
+    showRun.info = { order: [] };
+    showTitle(store, tr('🪑 Raise your hand to pick your seat', '🪑 Zvedni ruku a vyber si místo'), 10 * 60 * 1000);
+    firstComeSync(store);
+  };
+
   // botc.app's own list of everyone in the session (players, storytellers,
   // spectators, online or not): user id → { id, username, pronouns, isOnline, … }.
   // The server fills it on join and keeps it current, whatever panels are open.

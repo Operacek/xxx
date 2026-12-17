@@ -1135,6 +1135,23 @@ function buildPlayerEvents(name) {
   return events;
 }
 
+// Show: First come, first seated (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'firstCome', order: 160, label: '🪑 First come, first seated',
+  tip: 'Before the game: players raise a hand, and Seat them puts them in seats 1, 2, 3… in that order (the rest keep their order after them)',
+  controls: '<button class="btn btn-ghost btn-sm" data-show-act="seat" title="Seat them in the order the hands went up" hidden>Seat them</button><span class="show-note"></span>',
+  active: (shows) => shows.running === 'firstCome',
+  why: () => (currentState?.isRunning ? 'Only before the game starts' : ''),
+  click: () => sendShow('firstCome'),
+  act: (action) => { if (action === 'seat') sendShow('firstCome', { action: 'seat' }); },
+  sync: (row, vc) => {
+    const on = vc?.shows?.running === 'firstCome';
+    const order = on ? (vc.shows.info?.order ?? []) : [];
+    row.querySelector('[data-show-act="seat"]').hidden = !order.length;
+    row.querySelector('.show-note').textContent = order.map(dn).join(' → ');
+  },
+});
+
 function refreshPlayerTimeline() {
   if (openPlayerTimelineName) openPlayerTimeline(openPlayerTimelineName);
 }
