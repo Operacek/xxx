@@ -247,6 +247,14 @@
 						<button id="gong-btn" class="btn"><svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg> Gong</button>
 						<button id="voice-btn" class="btn"><svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"></path></svg> <span id="voice-btn-label">Join Voice</span></button>
 					</div>
+					<details id="st-shows" class="st-shows" hidden>
+						<summary>🎭 Shows <span class="shows-sub">everyone at the table sees these</span></summary>
+						<div class="shows-head">
+							<label class="shows-lang">Announcements in <select id="shows-lang"><option value="en">English</option><option value="cs">Čeština</option></select></label>
+						</div>
+						<div id="shows-grid" class="shows-grid" role="group" aria-label="Shows"></div>
+						<div id="shows-status" class="shows-status" aria-live="polite"></div>
+					</details>
 					<div class="st-tab-divider"></div>
 					<div id="night-order-section" hidden>
 						<div class="st-tab-panel-head">
