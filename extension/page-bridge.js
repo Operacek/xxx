@@ -138,7 +138,8 @@
   const DRIVE_MIN_MS = 250;
   const DRIVE_MAX_MS = 5000;
   // baseSpeed: the speed before Speed up / Slow down started drifting it.
-  const drive = { active: false, pattern: 'steady', speed: null, baseSpeed: null, timerId: null };
+  // stumbles: steps back the Drunk pattern has taken this count (capped, so it always gets there).
+  const drive = { active: false, pattern: 'steady', speed: null, baseSpeed: null, timerId: null, stumbles: 0 };
   const clampMs = (ms) => Math.round(Math.min(DRIVE_MAX_MS, Math.max(DRIVE_MIN_MS, ms)));
   const seatCount = (store) => store.state.players?.players?.length ?? 0;
   const postClock = () => post({ type: 'VOTE_CLOCK', data: voteClockOf() });
@@ -265,6 +266,14 @@
       case 'stutter':
         // Random gaps, but the swing itself stays at the set speed.
         return clampMs(DRIVE_MIN_MS + Math.random() * 2750);
+      case 'drunk': {
+        // Every swing at its own speed (half to one and a half times the set
+        // one) and an uneven pause after it; the stumbles back are in driveTick.
+        const base = drive.baseSpeed ?? drive.speed;
+        drive.speed = clampMs(base * (0.5 + Math.random()));
+        broadcastSpeed(store, drive.speed);
+        return clampMs(drive.speed * (1 + Math.random() * 1.5));
+      }
       default:
         return drive.speed;
     }
@@ -281,7 +290,12 @@
     const n = seatCount(store);
     const locked = Math.max(v.locked, 0);
     // Wobble: now and then the hand slips back a seat, unlocking it again.
-    const next = drive.pattern === 'wobble' && locked > 1 && Math.random() < 0.3 ? locked - 1 : locked + 1;
+    // Drunk stumbles back the same way, at most as many times as there are seats.
+    const slip = locked > 1 && (
+      (drive.pattern === 'wobble' && Math.random() < 0.3)
+      || (drive.pattern === 'drunk' && drive.stumbles < n && Math.random() < 0.25));
+    if (slip && drive.pattern === 'drunk') drive.stumbles++;
+    const next = slip ? locked - 1 : locked + 1;
     lockTo(store, next);
     if (next > n) { driveEnd(store); return; }
     driveSchedule(store, nextDelay(store));
@@ -394,6 +408,7 @@
         if (v.isInProgress) return; // already running: patterns and speed take over instead
         if (msg.pattern) drive.pattern = msg.pattern;
         drive.active = true;
+        drive.stumbles = 0;
         drive.baseSpeed ??= drive.speed;
         if (!v.isInProgress) {
           // Same openings as the app's Start (hand on the nominee, a beat, go)
@@ -407,6 +422,7 @@
         break;
       }
       case 'pattern':
+        if (!drive.active) drive.stumbles = 0; // taking over a count the app started
         drive.pattern = msg.pattern;
         drive.baseSpeed ??= drive.speed;
         if (v.isInProgress && !drive.active) { drive.active = true; driveSchedule(store, drive.speed); }
@@ -452,6 +468,7 @@
       case 'reset':
         // The app's Reset: clock off, hand home, count over.
         drive.active = false;
+        drive.stumbles = 0;
         store.commit('vote/setVoteTimer');
         lockTo(store, 0);
         store.commit('vote/setSelectedPlayer', -1);
