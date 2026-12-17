@@ -1599,6 +1599,47 @@
   };
   const sessionUser = (id) => (id ? sessionUsers()?.get(id) ?? null : null);
 
+  // ── Show: Character quiz ──
+  // The ability goes to the public chat; then the timer offers the options
+  // one at a time and players raise a hand on the one they think it is
+  // (hands go down between options). Whoever backed only the right one is
+  // named in the chat.
+  const QUIZ_TURN_MS = 7000;
+  const QUIZ_GAP_MS = 3000;
+  SHOWS.quiz = ({ ability, options, answer }) => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'quiz') { showEnd(); return; }
+    if (!ability || !Array.isArray(options) || options.length < 2 || !options.includes(answer)) return;
+    const backers = options.map(() => new Set());
+    showBegin(store, 'quiz');
+    showGong(store);
+    showSay(tr(`🧩 Which character is it? "${ability}"`, `🧩 Která postava to je? „${ability}“`));
+    showTitle(store, tr('🧩 Which character? Read the chat', '🧩 Která postava? Čti chat'), 7000);
+    let t = 6000;
+    const letters = ['🅰️', '🅱️', '🅲', '🅳'];
+    options.forEach((name, i) => {
+      let before = new Set();
+      showLater((s) => { before = new Set(showRaised(s)); showRun.info = { option: name }; showTitle(s, `${letters[i] ?? '•'} ${name}? ✋`, QUIZ_TURN_MS + 1500); postClock(); }, t);
+      t += QUIZ_TURN_MS;
+      showLater((s) => {
+        for (const seat of showRaised(s)) if (!before.has(seat)) backers[i].add(seat);
+        showTitle(s, tr('✋⬇️ Hands down', '✋⬇️ Ruce dolů'), QUIZ_GAP_MS + 1500);
+      }, t);
+      t += QUIZ_GAP_MS;
+    });
+    showLater((s) => {
+      const right = options.indexOf(answer);
+      const winners = [...backers[right]].filter(seat => backers.every((b, i) => i === right || !b.has(seat)));
+      showGong(s);
+      showTitle(s, `✅ ${answer}`, 7000);
+      showSay(winners.length
+        ? tr(`✅ It's the ${answer}! Right: ${winners.map(seat => showName(s, seat)).join(', ')}`, `✅ Je to ${answer}! Uhodli: ${winners.map(seat => showName(s, seat)).join(', ')}`)
+        : tr(`✅ It's the ${answer}! Nobody got it`, `✅ Je to ${answer}! Nikdo neuhodl`));
+    }, t);
+    showLater(() => showEnd(), t + 6000);
+  };
+
   // Returns [{id, name}] for spectators: session users who hold no seat and
   // aren't a storyteller (botc.app's own `user/isSpectator` rule). Gone ones
   // stay listed, so their old messages still resolve to a name.

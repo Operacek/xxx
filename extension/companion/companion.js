@@ -1236,6 +1236,29 @@ const noteRowRole = (owner) => {
     ?? { id, name: id, team: '' };
 };
 
+// Show: Character quiz (see page-bridge.js): a character from the current
+// script (or the base three) and two others of the same team.
+function quizQuestion() {
+  const official = _roles().filter(r => r.ability && ['townsfolk', 'outsider', 'minion', 'demon'].includes(r.team));
+  const onScript = new Set((currentState?.roles ?? []).map(r => String(r.id ?? '').toLowerCase().replace(/[^a-z]/g, '')));
+  let pool = official.filter(r => onScript.has(r.id));
+  if (pool.length < 6) pool = official.filter(r => ['tb', 'bmr', 'snv'].includes(r.edition));
+  const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
+  const answer = pick(pool);
+  const others = pool.filter(r => r.team === answer.team && r.id !== answer.id);
+  const decoys = [];
+  while (decoys.length < 2 && others.length) decoys.push(others.splice(Math.floor(Math.random() * others.length), 1)[0]);
+  const options = [answer, ...decoys].map(r => r.name).sort(() => Math.random() - 0.5);
+  return { ability: answer.ability, options, answer: answer.name };
+}
+SHOW_BUTTONS.push({
+  id: 'quiz', order: 170, label: '🧩 Character quiz',
+  tip: 'The ability of a character goes to the public chat; the timer offers three characters one by one and players raise a hand on the right one. The winners go to the chat',
+  active: (shows) => shows.running === 'quiz',
+  why: (vc) => (vc.nomination ? 'Close the open nomination first' : ''),
+  click: () => sendShow('quiz', quizQuestion()),
+});
+
 function saveExtraNoteRows(rows, labels = playerMeta[NOTE_ROWS_KEY]?.labels ?? {}) {
   labels = Object.fromEntries(Object.entries(labels).filter(([owner]) => rows.includes(owner)));
   playerMeta[NOTE_ROWS_KEY] = { rows, labels };
