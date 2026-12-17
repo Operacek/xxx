@@ -6831,7 +6831,7 @@ function updateVoteClock() {
 // Drives botc.app's clock from here — see the driver in page-bridge.js. Only
 // the hand's position is shared with players, so everything here shows up on
 // their screens as the hand moving.
-const VOTE_PATTERN_LABELS = { steady: 'Steady', accelerate: 'Speeding up', decelerate: 'Slowing down', stutter: 'Stutter', wobble: 'Wobble', fakeout: 'Fake finish', finale: 'Dramatic finale' };
+const VOTE_PATTERN_LABELS = { steady: 'Steady', accelerate: 'Speeding up', decelerate: 'Slowing down', stutter: 'Stutter', wobble: 'Wobble', fakeout: 'Fake finish', finale: 'Dramatic finale', drunk: 'Drunk' };
 
 // Whether the extra clock tools panel is open; remembered between sessions.
 // They're just for fun, so they stay folded away unless asked for.
