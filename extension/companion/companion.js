@@ -5215,6 +5215,7 @@ function initSignalPanel() {
   };
   document.getElementById('players-remove-empty-btn')?.addEventListener('click', removeEmptySeats);
   document.getElementById('players-shut-up-btn')?.addEventListener('click', () => sendBg({ type: 'SHUT_UP' }));
+  document.getElementById('players-wheel-btn')?.addEventListener('click', () => sendBg({ type: 'WHEEL' }));
 
   document.getElementById('players-nominate-btn')?.addEventListener('click', () => setPlayerActionMode('nominate'));
   document.getElementById('players-swap-btn')?.addEventListener('click', () => setPlayerActionMode('swap'));
@@ -7070,6 +7071,29 @@ function updateShutUpButton() {
     : 'Add an empty seat that nominates itself under nominee focus, so nobody has the floor. Click again to scrap it and put things back');
 }
 
+// Wheel of fortune: on while the bridge holds its seat (spinning, then
+// showing who it landed on); needs no nomination open and a free seat.
+function updateWheelButton() {
+  const btn = document.getElementById('players-wheel-btn');
+  if (!btn) return;
+  const w = voteClock?.wheel;
+  btn.classList.toggle('toggle-btn-active', !!w);
+  const label = btn.querySelector('.wheel-label');
+  if (label) label.textContent = w?.status === 'landed' && w.target != null ? `Wheel: ${dn(seatName(w.target))}` : 'Wheel of fortune';
+  const players = currentState?.players ?? [];
+  const why = !voteClock ? 'Not connected to botc.app'
+    : w ? ''
+    : players.length >= 20 ? 'All 20 seats are taken'
+    : voteClock.nomination ? 'Close the open nomination first'
+    : voteClock.shutUp ? 'Shut up and listen is on'
+    : voteClock.bigwigInPlay ? 'The Big Wig is in play: the nomination type can’t change'
+    : players.filter(p => p.id != null).length < 2 ? 'Needs at least two players'
+    : '';
+  btn.disabled = !!why;
+  btn.title = why || (w ? 'Scrap the wheel and remove its seat'
+    : 'Spin the clock hand and stop on a random player — for whatever you like. Adds an empty seat for it and removes it again');
+}
+
 function wireVoteTarget() {
   document.getElementById('vt-minus')?.addEventListener('click', () => setVotesToExecute(votesToExecute() - 1));
   document.getElementById('vt-plus')?.addEventListener('click', () => setVotesToExecute(votesToExecute() + 1));
@@ -7321,6 +7345,7 @@ function renderNomHands() {
 
 function renderPlayers() {
   updateShutUpButton();
+  updateWheelButton();
   const table = document.getElementById('player-table');
   if (!table) return;
   const players = currentState?.players ?? [];
@@ -9909,7 +9934,7 @@ chrome.runtime.onMessage.addListener((message) => {
     }
     else if (payload.type === 'WS_RECV' || payload.type === 'WS_SEND') { appendWsEvent(payload); }
     else if (payload.type === 'CONN') { applyConn(payload.data); }
-    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); }
+    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); }
     else if (payload.type === 'STALE_BRIDGE') { showStaleBridgeBanner(); }
     return;
   }
