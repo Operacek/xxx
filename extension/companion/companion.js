@@ -13,6 +13,7 @@ if (typeof chrome === 'undefined' || !chrome.runtime) {
 // Full sorted timeline kept locally so we can re-render intervals
 let fullTimeline = [];
 let currentState = null;
+const SHOW_BUTTONS = []; // see "Storyteller shows"
 let allNominations = [];
 // The nomination currently on the floor, before its closing frame lands. Kept
 // apart from allNominations so it can't reach the vote maths half-built — the
@@ -6091,6 +6092,98 @@ let conn = null;             // last CONN payload from the page bridge
 let lastConnTs = Date.now(); // when it arrived (page load until the first one)
 let bridgeCheck = null;      // last CHECK_CONNECTION result
 
+// ── Storyteller shows (see "Storyteller shows" in page-bridge.js) ──
+// The bridge runs them; this panel starts and stops them. Each show adds an
+// entry to SHOW_BUTTONS: { id, label, tip, order,
+//   active(shows) → running?, why(vc) → reason it can't start ('' = it can),
+//   click(), controls?: html for extra controls, act?(action, el), sync?(row, vc),
+//   independent?: true for a switch that doesn't run on the timer }.
+// Extra controls carry data-show-act="action" and reach act() on click/change.
+const SHOW_LANG_KEY = 'showLang';
+let showLang = (() => {
+  try { return localStorage.getItem(SHOW_LANG_KEY) || ((navigator.language || '').toLowerCase().startsWith('cs') ? 'cs' : 'en'); } catch { return 'en'; }
+})();
+let showsRendered = '';
+
+function sendShow(kind, data = {}) {
+  sendBg({ type: 'SHOW', kind, lang: showLang, ...data });
+}
+
+// Why no show can start right now ('' = shows may run).
+function showsBlocker(vc) {
+  if (!vc) return 'Not connected to botc.app';
+  if (!amIStoryteller()) return 'Only the storyteller can do this';
+  return '';
+}
+
+function updateShowsPanel() {
+  const panel = document.getElementById('st-shows');
+  if (!panel) return;
+  panel.hidden = !amIStoryteller();
+  if (panel.hidden) return;
+  const grid = document.getElementById('shows-grid');
+  const entries = [...SHOW_BUTTONS].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  const key = entries.map(e => e.id).join();
+  if (showsRendered !== key) {
+    showsRendered = key;
+    grid.innerHTML = entries.map(e => `<div class="show-row" data-show="${esc(e.id)}">
+      <button class="btn btn-ghost btn-sm show-btn" data-show-main="${esc(e.id)}">${esc(e.label)}</button>${e.controls ?? ''}</div>`).join('');
+  }
+  const vc = voteClock;
+  const shows = vc?.shows ?? {};
+  const base = showsBlocker(vc);
+  for (const e of entries) {
+    const row = grid.querySelector(`[data-show="${CSS.escape(e.id)}"]`);
+    const btn = row?.querySelector('.show-btn');
+    if (!btn) continue;
+    const on = !!e.active?.(shows);
+    btn.classList.toggle('toggle-btn-active', on);
+    const why = base || (on ? '' : (e.why?.(vc) ?? ''))
+      || (!on && !e.independent && shows.running && e.id !== shows.running ? 'Another show is running — click it to stop it first' : '');
+    btn.disabled = !!why;
+    btn.title = why || (on ? 'Running — click to stop and put things back' : e.tip ?? '');
+    try { e.sync?.(row, vc); } catch { /* a show's extra controls must not break the panel */ }
+  }
+  const status = document.getElementById('shows-status');
+  if (status) {
+    const running = entries.find(e => e.id === shows.running || e.active?.(shows));
+    status.textContent = running ? `${running.label}: running` : '';
+  }
+}
+
+function wireShowsPanel() {
+  const panel = document.getElementById('st-shows');
+  if (!panel) return;
+  const lang = document.getElementById('shows-lang');
+  if (lang) {
+    lang.value = showLang;
+    lang.addEventListener('change', () => {
+      showLang = lang.value === 'cs' ? 'cs' : 'en';
+      try { localStorage.setItem(SHOW_LANG_KEY, showLang); } catch { /* not saved, still used */ }
+    });
+  }
+  const entryOf = (el) => SHOW_BUTTONS.find(e => e.id === el.closest('[data-show]')?.dataset.show);
+  panel.addEventListener('click', (ev) => {
+    const main = ev.target.closest('[data-show-main]');
+    if (main) { entryOf(main)?.click(); return; }
+    const ctl = ev.target.closest('button[data-show-act]');
+    if (ctl) entryOf(ctl)?.act?.(ctl.dataset.showAct, ctl);
+  });
+  panel.addEventListener('change', (ev) => {
+    const ctl = ev.target.closest('input[data-show-act], select[data-show-act]');
+    if (ctl) entryOf(ctl)?.act?.(ctl.dataset.showAct, ctl);
+  });
+  panel.addEventListener('toggle', () => { if (panel.open) updateShowsPanel(); });
+}
+wireShowsPanel();
+
+// The main listener applies a state or clock update first; the panel follows.
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type !== 'BOTC_UPDATE') return;
+  const t = message.payload?.type;
+  if (t === 'VOTE_CLOCK' || t === 'STATE') setTimeout(updateShowsPanel, 0);
+});
+
 function applyConn(data) {
   const before = liveSession();
   conn = data;
@@ -9208,6 +9301,45 @@ function syncMergeToggle() {
 
 // ── Persisted UI settings (survive reloads) ─────────────────────────────────
 const SETTINGS_KEY = 'botc-companion-settings';
+
+// Show: Game stats (see "Storyteller shows" in page-bridge.js). Counted from
+// this game's nominations and timeline, posted in the public chat.
+function gameStatsLines(lang) {
+  const tr = (en, cs) => (lang === 'cs' ? cs : en);
+  const start = [...fullTimeline].reverse().find(e => e.type === 'start')?.ts ?? 0;
+  const noms = allNominations.filter(n => (n.ts ?? 0) >= start);
+  if (!noms.length) return null;
+  const top = (names) => {
+    const count = new Map();
+    for (const name of names) count.set(name, (count.get(name) ?? 0) + 1);
+    const best = Math.max(0, ...count.values());
+    return best ? { names: [...count].filter(([, n]) => n === best).map(([name]) => dn(name)).join(', '), n: best } : null;
+  };
+  const nominators = top(noms.map(n => nomSeatName(n, n.nominatorSeat)));
+  const nominees = top(noms.map(n => nomSeatName(n, n.nomineeSeat)));
+  const counted = noms.filter(n => n.counted);
+  const voters = top(counted.flatMap(n => (n.yesSeats ?? []).map(seat => nomSeatName(n, seat))));
+  const biggest = counted.reduce((b, n) => ((n.yesSeats?.length ?? 0) > (b?.yesSeats?.length ?? 0) ? n : b), null);
+  const since = fullTimeline.filter(e => e.ts >= start);
+  const deaths = Math.max(0, since.filter(e => e.type === 'death').length - since.filter(e => e.type === 'revive').length);
+  const days = new Set(since.filter(e => e.type === 'phase' && /^Day /.test(e.label)).map(e => e.label)).size;
+  return [
+    tr(`📊 Game stats: ${days} day(s), ${noms.length} nomination(s), ${deaths} death(s)`,
+      `📊 Statistiky hry: dnů ${days}, nominací ${noms.length}, úmrtí ${deaths}`),
+    nominators && tr(`🗣️ Most nominations made: ${nominators.names} (${nominators.n})`, `🗣️ Nejvíc nominací: ${nominators.names} (${nominators.n}×)`),
+    nominees && tr(`🎯 Most often nominated: ${nominees.names} (${nominees.n})`, `🎯 Nejčastěji nominován/a: ${nominees.names} (${nominees.n}×)`),
+    voters && tr(`✋ Most hands raised: ${voters.names} (${voters.n})`, `✋ Nejvíc hlasů: ${voters.names} (${voters.n}×)`),
+    biggest?.yesSeats?.length && tr(`🔥 Biggest vote: ${dn(nomSeatName(biggest, biggest.nominatorSeat))} → ${dn(nomSeatName(biggest, biggest.nomineeSeat))}, ${biggest.yesSeats.length} hands`,
+      `🔥 Největší hlasování: ${dn(nomSeatName(biggest, biggest.nominatorSeat))} → ${dn(nomSeatName(biggest, biggest.nomineeSeat))}, ${biggest.yesSeats.length} rukou`),
+  ].filter(Boolean);
+}
+SHOW_BUTTONS.push({
+  id: 'gameStats', order: 80, label: '📊 Post game stats', independent: true,
+  tip: 'Posts this game\'s stats in the public chat: nominations, deaths, the keenest nominator and voter, the biggest vote',
+  active: () => false,
+  why: () => (gameStatsLines('en') ? '' : 'No nominations in this game yet'),
+  click: () => { const lines = gameStatsLines(showLang); if (lines) sendShow('say', { lines }); },
+});
 
 function loadSettings() {
   try {
