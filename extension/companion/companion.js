@@ -899,6 +899,15 @@ const messageFilter = createPlayerFilter({
   onChange: () => renderMessages(),
 });
 
+// Show: Little train (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'train', order: 140, label: '🚂 Little train',
+  tip: 'An empty seat runs round the circle and back with "🚂" on the timer, then leaves. Nobody changes places',
+  active: (shows) => shows.running === 'train',
+  why: (vc) => (vc.nomination ? 'Close the open nomination first' : ''),
+  click: () => sendShow('train'),
+});
+
 function renderChats() {
   chatFilter.render();
   const list = document.getElementById('chats-log');

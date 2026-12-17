@@ -344,6 +344,23 @@
     return hit?.role?.name ?? null;
   };
 
+  // ── Show: Little train ──
+  // An empty seat runs round the circle one way and back, with "🚂" on the
+  // timer, then leaves. The players' order never changes; only indices shift
+  // while it runs, so it waits for no nomination to be open.
+  const TRAIN_STEP_MS = 220;
+  SHOWS.train = () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'train') { showEnd(); return; }
+    if (!showSeatsFree(store) || seatCount(store) >= MAX_SEATS) return;
+    const n = seatCount(store);
+    showBegin(store, 'train', (s) => showDropEmpties(s, 1));
+    showTitle(store, tr('🚂 Choo choo!', '🚂 Huhú!'), 4000 + 2 * n * TRAIN_STEP_MS);
+    const end = showWalkEmpty([...Array(n).fill(-1), ...Array(n).fill(1)], TRAIN_STEP_MS);
+    showLater(() => showEnd(), end + 300);
+  };
+
   const voteClockOf = () => {
     const v = getStore()?.state?.vote;
     if (!v) return null;
