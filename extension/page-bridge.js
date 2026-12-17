@@ -2237,6 +2237,29 @@
     }
   };
 
+  // ── Show: Everyone awake ──
+  // At night, every living player gets a harmless 👍 signal at a random
+  // moment over the next 20 seconds, so being woken (getting a signal)
+  // tells no one anything about who has a night action.
+  const MASK_SPREAD_MS = 20000;
+  SHOWS.maskWake = () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'maskWake') { showEnd(); return; }
+    if (!store.state.game?.isRunning || !store.getters['game/isNight']) return;
+    const living = showOccupied(store).filter(seat => !store.state.players.players[seat].status?.includes?.('dead'));
+    if (!living.length) return;
+    showBegin(store, 'maskWake');
+    showRun.info = { count: living.length };
+    showRun.restoreTimer = false; // it never touches the timer
+    for (const seat of living) {
+      const id = store.state.players.players[seat].id;
+      showLater((s) => s.commit('session/addSignal', { userIds: [String(id)], message: [{ id: 'acknowledge' }], isInbound: false }),
+        Math.floor(Math.random() * MASK_SPREAD_MS));
+    }
+    showLater(() => showEnd(), MASK_SPREAD_MS + 500);
+  };
+
   const debouncedSend = () => {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(sendState, 150);

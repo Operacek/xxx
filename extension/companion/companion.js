@@ -1865,6 +1865,15 @@ let _popover = null;
 let _popoverAnchor = null; // the cell the popover hangs off
 let _popoverTarget = null; // { player, phase, chipIdx } — chipIdx null = add mode
 
+// Show: Everyone awake (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'maskWake', order: 220, label: '😴 Everyone awake',
+  tip: 'At night: every living player gets a harmless 👍 signal at a random moment over 20 seconds, so being woken gives nothing away',
+  active: (shows) => shows.running === 'maskWake',
+  why: () => (!currentState?.isRunning || Number(currentState?.phase) % 2 !== 1 ? 'Only at night' : ''),
+  click: () => sendShow('maskWake'),
+});
+
 function getPopover() {
   if (_popover) return _popover;
   _popover = document.createElement('div');
