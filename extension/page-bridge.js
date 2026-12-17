@@ -618,6 +618,19 @@
     fxRun(store, 'wave', steps, WAVE_STEP_MS);
   };
 
+  // Hand roulette: random hands flick up and down for a few seconds.
+  const ROULETTE_STEP_MS = 140;
+  const ROULETTE_STEPS = 25;
+  const startRoulette = (store) => {
+    const seats = seatsFromNominee(store);
+    if (!seats.length) return;
+    const steps = Array.from({ length: ROULETTE_STEPS }, () => (s) => {
+      const seat = seats[Math.floor(Math.random() * seats.length)];
+      fxSet(s, seat, handOf(s.state.vote, seat) ? 0 : 1);
+    });
+    fxRun(store, 'roulette', steps, ROULETTE_STEP_MS);
+  };
+
   const handleVoteDrive = (msg) => {
     const store = getStore();
     const v = store?.state?.vote;
@@ -750,6 +763,10 @@
       case 'wave':
         if (handFx) { fxStop(store); break; }
         if (handsFree(v)) startWave(store);
+        break;
+      case 'roulette':
+        if (handFx) { fxStop(store); break; }
+        if (handsFree(v)) startRoulette(store);
         break;
       case 'next-phase':
         // Accusation & defense: accusation (-3) → defense (-2) → open chat (0).
