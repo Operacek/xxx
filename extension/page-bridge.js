@@ -254,6 +254,26 @@
     store.commit('vote/setVoteTimer', id); // clears whatever timer was there
   };
 
+  // Decisive vote: whether the seat the hand points at could take the count
+  // to what's needed to execute — the votes already locked are one short.
+  // Summed and "needed" the same way as mySeatInfo; a player whose ghost vote
+  // is spent can't tip anything, so they get no pause.
+  const handOnDecider = (store) => {
+    const v = store.state.vote;
+    const players = store.state.players?.players ?? [];
+    const n = players.length;
+    if (!Array.isArray(v?.nomination) || !n || !(v.locked >= 1 && v.locked <= n)) return false;
+    const nominee = v.nomination[1];
+    let counted = 0;
+    for (let j = 0; j < v.locked - 1; j++) counted += Number(v.votes?.[(nominee + 1 + j) % n]) || 0;
+    const nomineeIsTraveller = players[nominee]?.role?.team === 'traveller';
+    const pool = nomineeIsTraveller ? n : players.filter(p => !p?.status?.includes?.('dead')).length;
+    const needed = Math.max(Math.ceil(pool / 2), (v.highscore ?? 0) + 1);
+    const seat = (nominee + v.locked) % n;
+    const spent = !!players[seat]?.status?.includes?.('voteless') && !nomineeIsTraveller && !v.votes?.[seat];
+    return counted === needed - 1 && !spent;
+  };
+
   const nextDelay = (store) => {
     switch (drive.pattern) {
       case 'accelerate':
@@ -289,6 +309,10 @@
         broadcastSpeed(store, drive.speed);
         return clampMs(drive.speed * (1 + Math.random() * 1.5));
       }
+      case 'decisive':
+        // Steady, but holds on anyone whose hand could decide the execution
+        // — they can still change it while everyone watches.
+        return handOnDecider(store) ? clampMs(Math.max(4000, drive.speed * 3)) : drive.speed;
       default:
         return drive.speed;
     }
