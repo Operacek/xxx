@@ -2367,6 +2367,42 @@
   };
   waitForStoreSubscribe();
 
+  // ── Show: Today's weather ──
+  // When a day starts, a made-up forecast on the timer for a few seconds —
+  // "☀️ Sunny, 23 °C · 40 % chance of an execution". Only while switched on;
+  // the panel can also run it by hand.
+  let weatherAuto = true;
+  let weatherPhase = null;
+  const WEATHER = [
+    ['☀️ Sunny', '☀️ Jasno'], ['🌧️ Rain', '🌧️ Déšť'], ['⛈️ Thunderstorms', '⛈️ Bouřky'], ['🌫️ Fog', '🌫️ Mlha'],
+    ['❄️ Snow', '❄️ Sněžení'], ['🌪️ Gales', '🌪️ Vichřice'], ['🌈 Rainbows', '🌈 Duha'], ['🌑 Strangely dark', '🌑 Podivná tma'],
+    ['🦇 Bats', '🦇 Netopýři'], ['🐸 Raining frogs', '🐸 Prší žáby'],
+  ];
+  const runWeather = (store) => {
+    const [en, cs] = WEATHER[Math.floor(Math.random() * WEATHER.length)];
+    const temp = Math.round(-5 + Math.random() * 35);
+    const chance = 10 * Math.round(Math.random() * 10);
+    showBegin(store, 'weather');
+    showTitle(store, tr(`${en}, ${temp} °C · ${chance} % chance of an execution`, `${cs}, ${temp} °C · šance na popravu ${chance} %`), 9000);
+    showLater(() => showEnd(), 8000);
+  };
+  SHOW_HOOKS.push((store, mutation) => {
+    const phase = store.state.game?.phase;
+    const was = weatherPhase;
+    weatherPhase = phase;
+    if (!mutation.type.startsWith('game/') || was == null || was === phase || !weatherAuto || showRun || !showIsST(store)) return;
+    if (!store.state.game?.isRunning || store.getters['game/isNight']) return;
+    setTimeout(() => { const s = getStore(); if (s && !showRun && !s.getters['game/isNight']) runWeather(s); }, 2500);
+  });
+  SHOW_STATE.weather = () => ({ auto: weatherAuto });
+  SHOWS.weather = ({ action, value }) => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (action === 'auto') { weatherAuto = !!value; postClock(); return; }
+    if (showRun?.kind === 'weather') { showEnd(); return; }
+    runWeather(store);
+  };
+
   // Text messages are read from the action, not the addTextMessage mutation:
   // the mutation rewrites the text into sanitized HTML, the action still has
   // it as typed (and as it travels on the wire). No senderId = sent by us.

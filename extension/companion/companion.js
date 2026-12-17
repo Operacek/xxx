@@ -2631,6 +2631,20 @@ function openSignalPlayerPopover(anchorEl) {
 
 // ── Player grimoire role picker — commits the role to the live game ──
 
+// Show: Today's weather (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'weather', order: 240, label: "🌦️ Today's weather",
+  tip: 'A made-up forecast on the timer for a few seconds, with a chance of an execution. Runs by itself when a day starts (if Auto is on); click to run it now',
+  controls: '<label class="tp-check show-auto"><input type="checkbox" data-show-act="auto" checked> Auto</label>',
+  active: (shows) => shows.running === 'weather',
+  click: () => sendShow('weather'),
+  act: (action, el) => { if (action === 'auto') sendShow('weather', { action: 'auto', value: el.checked }); },
+  sync: (row, vc) => {
+    const box = row.querySelector('[data-show-act="auto"]');
+    if (vc?.shows?.weather && document.activeElement !== box) box.checked = !!vc.shows.weather.auto;
+  },
+});
+
 function openGameRolePopover(seat, anchorEl) {
   const setRole = (roleId) => sendBg({ type: 'SET_PLAYER_PROPERTY', seat, property: 'role', roleId });
   openListPicker(anchorEl, roleListItems(), setRole, { clearLabel: 'Clear', onClear: () => setRole(null) });
