@@ -4160,6 +4160,20 @@ tr:hover .pin-hl-btn, .pin-hl-btn:focus-visible { opacity: 0.55; }
 #notes-section h2 #clear-notes:hover { color: var(--evil); background: rgba(255,107,97,0.08); }
 #notes-section h2 .chevron { order: 2; margin-left: 4px; }
 
+/* ── Storyteller shows ── */
+#st-shows { margin: 8px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+#st-shows[hidden] { display: none; }
+#st-shows > summary { cursor: pointer; padding: 6px 10px; font-weight: 600; }
+.shows-sub { font-weight: 400; font-size: 11px; opacity: 0.65; margin-left: 6px; }
+.shows-head { display: flex; justify-content: flex-end; padding: 0 10px; font-size: 12px; }
+.shows-grid { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; }
+.show-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.show-row .show-btn { min-width: 190px; justify-content: flex-start; }
+.show-row .show-note { font-size: 11px; opacity: 0.75; }
+.show-row .show-auto { font-size: 12px; }
+.show-row [hidden] { display: none; }
+.shows-status { padding: 0 10px 8px; font-size: 12px; opacity: 0.75; min-height: 1em; }
+
 /* ── Empty panels say so ── */
 #nominations-log:empty::before,
 #chats-log:empty::before,

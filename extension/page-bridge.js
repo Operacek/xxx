@@ -40,6 +40,157 @@
 
   const getStore = () => document.querySelector('#main')?.__vue_app__?.config?.globalProperties?.$store;
 
+  // ── Storyteller shows (shared) ──
+  // Short shows the whole table sees, built only from what a storyteller can
+  // do in botc.app anyway: the timer and its title, the gong, public chat
+  // messages and the whispers switch. A show registers its command in SHOWS,
+  // what the panel needs to know in SHOW_STATE and the store mutations it
+  // watches in SHOW_HOOKS. One timer show runs at a time; when it ends, the
+  // timer the storyteller had before is put back.
+  // Lives only in this page — a reload forgets a show mid-way.
+  const SHOWS = {};
+  const SHOW_STATE = {};
+  const SHOW_HOOKS = [];
+  let showLang = 'en'; // language of what the table sees: 'en' | 'cs'
+  const tr = (en, cs) => (showLang === 'cs' ? cs : en);
+  let showRun = null; // { kind, timers: Set, prevTimer, onEnd, info }
+
+  const showIsST = (store) => !!store?.getters?.['user/isStoryteller'];
+  const showGong = (store) => store.dispatch('session/triggerHook', { name: 'attention-gong', delay: 1000 });
+  const showTimerOf = (store) => {
+    const t = store.state.session?.timer ?? {};
+    return { expiration: t.expiration ?? 0, title: t.title ?? '', isPausedDuringVotes: !!t.isPausedDuringVotes, paused: t.paused ?? 0 };
+  };
+  const showSetTimer = (store, timer) => { store.commit('session/setTimer', timer); debouncedSend(); };
+  // A title everyone sees, on a timer that runs out a little after `ms`.
+  const showTitle = (store, title, ms) =>
+    showSetTimer(store, { expiration: Date.now() + ms, title, isPausedDuringVotes: false, paused: 0 });
+  // Public chat, typed as the storyteller. One message per line (botc.app
+  // cuts a message at 250 characters), a moment apart so they arrive in order.
+  const showSay = (lines) => {
+    (Array.isArray(lines) ? lines : [lines]).map(l => String(l ?? '').trim()).filter(Boolean)
+      .forEach((line, i) => setTimeout(() => {
+        getStore()?.dispatch('chat/textMessage', { recipientId: '', message: line.slice(0, 250) });
+      }, i * 700));
+  };
+  const showName = (store, seat) => {
+    const p = store.state.players?.players?.[seat];
+    const user = p?.id != null ? store.state.session?.users?.get?.(p.id) : null;
+    return user?.username || `Seat ${seat + 1}`;
+  };
+  const showOccupied = (store) => (store.state.players?.players ?? []).flatMap((p, i) => (p?.id != null ? [i] : []));
+  // Seats whose player has a hand up outside a nomination (botc.app's raise-hand).
+  const showRaised = (store) => {
+    const raised = store.state.session?.raisedHands;
+    const ids = raised instanceof Map ? new Set([...raised.keys()].map(String)) : new Set();
+    const players = store.state.players?.players ?? [];
+    return showOccupied(store).filter(seat => ids.has(String(players[seat].id)));
+  };
+
+  const showEnd = () => {
+    const run = showRun;
+    if (!run) return;
+    showRun = null;
+    run.timers.forEach(clearTimeout);
+    const store = getStore();
+    if (store) {
+      try { run.onEnd?.(store, run); } catch { /* put the timer back regardless */ }
+      showSetTimer(store, run.prevTimer);
+    }
+    postClock();
+  };
+  const showBegin = (store, kind, onEnd = null) => {
+    showEnd();
+    showRun = { kind, timers: new Set(), prevTimer: showTimerOf(store), onEnd, info: null };
+    postClock();
+    return showRun;
+  };
+  // Runs fn(store) after ms, unless the show has ended (or another began) by then.
+  const showLater = (fn, ms) => {
+    const run = showRun;
+    if (!run) return;
+    const id = setTimeout(() => {
+      run.timers.delete(id);
+      const store = getStore();
+      if (store && showRun === run) Promise.resolve(fn(store)).catch(() => showEnd());
+    }, ms);
+    run.timers.add(id);
+  };
+
+  // Hand poll: the timer title goes round the players one by one, and a hand
+  // raised during someone's turn counts for them (not their own). Hands go
+  // down between turns, so only hands that came up during the turn count.
+  const POLL_TURN_MS = 7000;
+  const POLL_GAP_MS = 3000;
+  const showPoll = (store, kind, { intro, ask, done }) => {
+    const seats = showOccupied(store);
+    if (seats.length < 2) return;
+    const counts = new Map();
+    showBegin(store, kind);
+    let t = 0;
+    showLater((s) => { showGong(s); showTitle(s, intro, 5000); }, t);
+    t += 4500;
+    for (const seat of seats) {
+      let before = new Set();
+      showLater((s) => {
+        before = new Set(showRaised(s));
+        showRun.info = { seat };
+        showTitle(s, ask(showName(s, seat)), POLL_TURN_MS + 1500);
+        postClock();
+      }, t);
+      t += POLL_TURN_MS;
+      showLater((s) => {
+        counts.set(seat, showRaised(s).filter(x => x !== seat && !before.has(x)).length);
+        showTitle(s, tr('✋⬇️ Hands down', '✋⬇️ Ruce dolů'), POLL_GAP_MS + 1500);
+      }, t);
+      t += POLL_GAP_MS;
+    }
+    showLater((s) => {
+      const results = seats.map(seat => ({ seat, name: showName(s, seat), votes: counts.get(seat) ?? 0 }))
+        .sort((a, b) => b.votes - a.votes);
+      done(s, results);
+      showEnd();
+    }, t);
+  };
+
+  // The storyteller's script reveal: a few names flash on the timer, the
+  // last one stays and that script is loaded for everyone (before the game only).
+  SHOWS.script = ({ script, decoys, intro, from }) => {
+    const store = getStore();
+    if (!store || !showIsST(store) || store.state.game?.isRunning || !script?.roles?.length) return;
+    showBegin(store, 'script');
+    showRun.info = { from: from ?? null };
+    postClock();
+    let t = 0;
+    showLater((s) => { showGong(s); showTitle(s, intro || tr('🎲 Drawing a script…', '🎲 Losuji skript…'), 4000); }, t);
+    t += 2500;
+    const names = (Array.isArray(decoys) ? decoys : []).slice(0, 8);
+    names.forEach((name, i) => {
+      showLater((s) => showTitle(s, `📜 ${name}`, 3000), t);
+      t += 180 + 90 * i * i / Math.max(1, names.length - 1);
+    });
+    showLater((s) => { showGong(s); showTitle(s, `📜 ${script.name}`, 6000); }, t);
+    t += 1200;
+    showLater((s) => {
+      window.postMessage({ ...script, source: 'botc-bridge-cmd', type: 'LOAD_CUSTOM_SCRIPT' }, location.origin);
+      showSay(script.author ? tr(`📜 Script: ${script.name} (by ${script.author})`, `📜 Skript: ${script.name} (autor ${script.author})`)
+        : tr(`📜 Script: ${script.name}`, `📜 Skript: ${script.name}`));
+    }, t);
+    t += 5000;
+    showLater(() => showEnd(), t);
+  };
+  // Lines for the public chat, from the panel.
+  SHOWS.say = ({ lines }) => {
+    const store = getStore();
+    if (store && showIsST(store)) showSay(lines);
+  };
+  SHOWS.stop = () => showEnd();
+  const showsState = () => ({
+    running: showRun?.kind ?? null,
+    info: showRun?.info ?? null,
+    ...Object.fromEntries(Object.entries(SHOW_STATE).map(([k, f]) => { try { return [k, f()]; } catch { return [k, null]; } })),
+  });
+
   // Matches the shape seen in a real "grimoire" signal token's wire payload:
   // { players: [{role, reminders:[{id,name,role,flags}]}], storytellers: [...], bluffs: [...] }
   // Role fields are plain id strings on the wire even though the live store
@@ -120,6 +271,7 @@
       selectedPlayer: v.selectedPlayer ?? -1, // Big Wig's defense attorney
       bigwigInPlay: (getStore()?.state?.players?.npcs ?? []).some(r => r?.id === 'bigwig'),
       secretVoteRole: secretVoteRoleName(),
+      shows: showsState(),
       votePlan: votePlanOf(getStore()),
       // While we're not driving, the app's own speed is the truth (it may have
       // been changed in botc.app's settings).
@@ -167,6 +319,33 @@
   // lives only in this page.
   let votePlan = null; // { fewer, more, join, nomKey, status, flipped, value, counted }
   const nomKeyOf = (v) => (Array.isArray(v?.nomination) ? v.nomination.join('>') : null);
+
+  // ── Show: Quiet please ──
+  // Gong, whispers off for the whole table, Shut up and listen (only the
+  // storyteller has the floor) and a 🤫 title on the timer. Clicking again
+  // turns whispers back to how they were, drops the Shut up and listen this
+  // show started, and puts the timer back.
+  const QUIET_MS = 10 * 60 * 1000;
+  SHOWS.quiet = async () => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (showRun?.kind === 'quiet') { showEnd(); return; }
+    const prevWhispersOff = !!store.state.session?.isWhispersDisabled;
+    let ownShutUp = false;
+    showBegin(store, 'quiet', (s) => {
+      if (!prevWhispersOff && s.state.session?.isWhispersDisabled) s.commit('session/toggleWhispers', { value: false });
+      if (ownShutUp && shutUp) handleShutUp().catch(() => {});
+    });
+    const run = showRun;
+    showGong(store);
+    if (!prevWhispersOff) store.commit('session/toggleWhispers', { value: true });
+    if (!shutUp) {
+      await handleShutUp().catch(() => {});
+      ownShutUp = !!shutUp;
+    }
+    if (showRun !== run) { if (ownShutUp && shutUp) handleShutUp().catch(() => {}); return; }
+    showTitle(store, tr('🤫 Quiet please — the storyteller has the floor', '🤫 Ticho — slovo má vypravěč'), QUIET_MS);
+  };
 
   // Our seat, how far after the nominee it is, and the votes locked before it
   // (summed like the app's own running count: multipliers and spent ghost votes included).
@@ -1450,6 +1629,7 @@
     postConn();
     store.subscribe((mutation) => {
       if (CONN_MUTATIONS.has(mutation.type)) postConn();
+      for (const hook of SHOW_HOOKS) { try { hook(store, mutation); } catch { /* a show must never break the subscriber */ } }
       // Vote clock ticks go out on their own, undebounced — a full state
       // rebuild per tick would be wasted work and lag the hand.
       if (mutation.type.startsWith('vote/')) {
@@ -1527,6 +1707,11 @@
     // Liveness check from the background: the answer proves this bridge (not
     // just the injector) is alive, and carries the app's connection state.
     if (event.data?.type === 'PING') { postConn(); return; }
+    if (event.data?.type === 'SHOW') {
+      if (event.data.lang === 'cs' || event.data.lang === 'en') showLang = event.data.lang;
+      try { Promise.resolve(SHOWS[event.data.kind]?.(event.data)).catch(() => {}); } catch { /* page not ready or store unavailable */ }
+      return;
+    }
     if (event.data?.type === 'SEND_SIGNAL') {
       try {
         const store = getStore();
