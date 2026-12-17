@@ -1320,6 +1320,56 @@
     return raw;
   };
 
+  // ── Show: Nomination queue ──
+  // Players who want to nominate raise their own hand (between nominations);
+  // the timer title shows who's next and who follows, in the order the hands
+  // went up. A lowered hand leaves the queue; whoever nominates is done.
+  // Hands raised while a nomination is open are votes, so they're left alone.
+  let queue = null; // [seat] while the queue show runs
+  const QUEUE_MS = 15 * 60 * 1000;
+  const queueTitle = (store) => {
+    if (showRun?.kind !== 'queue' || !queue) return;
+    const names = queue.map(seat => showName(store, seat));
+    const title = !names.length ? tr('✋ Want to nominate? Raise your hand', '✋ Chceš nominovat? Zvedni ruku')
+      : names.length === 1 ? tr(`🗣️ Next to nominate: ${names[0]}`, `🗣️ Nominuje: ${names[0]}`)
+      : tr(`🗣️ Next: ${names[0]} · then ${names.slice(1, 4).join(', ')}`, `🗣️ Nominuje: ${names[0]} · pak ${names.slice(1, 4).join(', ')}`);
+    const prev = showRun.prevTimer;
+    const expiration = prev.expiration > Date.now() ? prev.expiration : Date.now() + QUEUE_MS;
+    if (store.state.session?.timer?.title !== title) showSetTimer(store, { ...prev, expiration, title });
+    showRun.info = { queue: names };
+  };
+  const queueSync = (store) => {
+    if (!queue || Array.isArray(store.state.vote?.nomination)) return;
+    const raised = showRaised(store);
+    const before = queue.join();
+    queue = queue.filter(seat => raised.includes(seat));
+    for (const seat of raised) if (!queue.includes(seat)) queue.push(seat);
+    if (queue.join() !== before) { queueTitle(store); postClock(); }
+  };
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!queue) return;
+    if (mutation.type.startsWith('vote/')) {
+      const nom = store.state.vote?.nomination;
+      if (Array.isArray(nom) && queue.includes(nom[0])) { queue = queue.filter(seat => seat !== nom[0]); queueTitle(store); postClock(); }
+      if (!Array.isArray(nom)) queueSync(store);
+    }
+    if (mutation.type === 'session/raiseHand' || mutation.type === 'session/setRaisedHands') queueSync(store);
+  });
+  SHOWS.queue = ({ action }) => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (action === 'next') { if (queue?.length) { queue.shift(); queueTitle(store); postClock(); } return; }
+    if (showRun?.kind === 'queue') { showEnd(); return; }
+    showBegin(store, 'queue', () => { queue = null; });
+    queue = [];
+    showGong(store);
+    showSay(tr('✋ Nomination queue: raise your hand if you want to nominate — you go in the order you raised it.',
+      '✋ Fronta nominací: kdo chce nominovat, zvedne ruku — na řadu přijdete v pořadí zvednutí.'));
+    queueSync(store);
+    queueTitle(store);
+    postClock();
+  };
+
   // Returns [{name, pronouns}] for players in seat order (grimoire, #center only).
   // Nameless plates are kept as placeholders — buildState pairs names to seat
   // tokens by index, so dropping one would shift every later player's name up

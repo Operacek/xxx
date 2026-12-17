@@ -6896,6 +6896,21 @@ function voteLockedArc(nom, n) {
   return Math.max(0, locked);
 }
 
+// Show: Nomination queue (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'queue', order: 30, label: '🗣️ Nomination queue',
+  tip: 'Players who want to nominate raise their hand; the timer title shows who is next, in the order the hands went up',
+  controls: '<button class="btn btn-ghost btn-sm" data-show-act="next" title="Skip whoever is first in the queue" hidden>Next ⏭</button><span class="show-note"></span>',
+  active: (shows) => shows.running === 'queue',
+  click: () => sendShow('queue'),
+  act: (action) => { if (action === 'next') sendShow('queue', { action: 'next' }); },
+  sync: (row, vc) => {
+    const on = vc?.shows?.running === 'queue';
+    row.querySelector('[data-show-act="next"]').hidden = !on || !(vc.shows.info?.queue?.length);
+    row.querySelector('.show-note').textContent = on ? (vc.shows.info?.queue ?? []).map(dn).join(' → ') : '';
+  },
+});
+
 function isVoteRunning(nom) {
   return voteClock ? voteClock.isInProgress && !!voteClock.nomination : !!nom?.voting;
 }
