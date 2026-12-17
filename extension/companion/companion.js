@@ -9540,6 +9540,45 @@ function syncMergeToggle() {
 // ── Persisted UI settings (survive reloads) ─────────────────────────────────
 const SETTINGS_KEY = 'botc-companion-settings';
 
+// Show: Game stats (see "Storyteller shows" in page-bridge.js). Counted from
+// this game's nominations and timeline, posted in the public chat.
+function gameStatsLines(lang) {
+  const tr = (en, cs) => (lang === 'cs' ? cs : en);
+  const start = [...fullTimeline].reverse().find(e => e.type === 'start')?.ts ?? 0;
+  const noms = allNominations.filter(n => (n.ts ?? 0) >= start);
+  if (!noms.length) return null;
+  const top = (names) => {
+    const count = new Map();
+    for (const name of names) count.set(name, (count.get(name) ?? 0) + 1);
+    const best = Math.max(0, ...count.values());
+    return best ? { names: [...count].filter(([, n]) => n === best).map(([name]) => dn(name)).join(', '), n: best } : null;
+  };
+  const nominators = top(noms.map(n => nomSeatName(n, n.nominatorSeat)));
+  const nominees = top(noms.map(n => nomSeatName(n, n.nomineeSeat)));
+  const counted = noms.filter(n => n.counted);
+  const voters = top(counted.flatMap(n => (n.yesSeats ?? []).map(seat => nomSeatName(n, seat))));
+  const biggest = counted.reduce((b, n) => ((n.yesSeats?.length ?? 0) > (b?.yesSeats?.length ?? 0) ? n : b), null);
+  const since = fullTimeline.filter(e => e.ts >= start);
+  const deaths = Math.max(0, since.filter(e => e.type === 'death').length - since.filter(e => e.type === 'revive').length);
+  const days = new Set(since.filter(e => e.type === 'phase' && /^Day /.test(e.label)).map(e => e.label)).size;
+  return [
+    tr(`📊 Game stats: ${days} day(s), ${noms.length} nomination(s), ${deaths} death(s)`,
+      `📊 Statistiky hry: dnů ${days}, nominací ${noms.length}, úmrtí ${deaths}`),
+    nominators && tr(`🗣️ Most nominations made: ${nominators.names} (${nominators.n})`, `🗣️ Nejvíc nominací: ${nominators.names} (${nominators.n}×)`),
+    nominees && tr(`🎯 Most often nominated: ${nominees.names} (${nominees.n})`, `🎯 Nejčastěji nominován/a: ${nominees.names} (${nominees.n}×)`),
+    voters && tr(`✋ Most hands raised: ${voters.names} (${voters.n})`, `✋ Nejvíc hlasů: ${voters.names} (${voters.n}×)`),
+    biggest?.yesSeats?.length && tr(`🔥 Biggest vote: ${dn(nomSeatName(biggest, biggest.nominatorSeat))} → ${dn(nomSeatName(biggest, biggest.nomineeSeat))}, ${biggest.yesSeats.length} hands`,
+      `🔥 Největší hlasování: ${dn(nomSeatName(biggest, biggest.nominatorSeat))} → ${dn(nomSeatName(biggest, biggest.nomineeSeat))}, ${biggest.yesSeats.length} rukou`),
+  ].filter(Boolean);
+}
+SHOW_BUTTONS.push({
+  id: 'gameStats', order: 80, label: '📊 Post game stats', independent: true,
+  tip: 'Posts this game\'s stats in the public chat: nominations, deaths, the keenest nominator and voter, the biggest vote',
+  active: () => false,
+  why: () => (gameStatsLines('en') ? '' : 'No nominations in this game yet'),
+  click: () => { const lines = gameStatsLines(showLang); if (lines) sendShow('say', { lines }); },
+});
+
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
