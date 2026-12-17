@@ -1815,6 +1815,59 @@
       });
   };
 
+  // ── Show: Speaker queue ──
+  // Who wants to speak raises their own hand; the timer title shows who has
+  // the floor and who's next, in the order the hands went up, and the day
+  // timer keeps running. Next gives the floor on. A lowered hand leaves the
+  // queue (the speaker keeps the floor until Next). Hands raised while a
+  // nomination is open are votes, so they're left alone.
+  let speakers = null; // [seat]; the first has the floor
+  const speakersTitle = (store) => {
+    if (showRun?.kind !== 'speakers' || !speakers) return;
+    const names = speakers.map(seat => showName(store, seat));
+    const title = !names.length ? tr('🎤 Want to speak? Raise your hand', '🎤 Chceš mluvit? Zvedni ruku')
+      : names.length === 1 ? tr(`🎤 ${names[0]} has the floor`, `🎤 Mluví: ${names[0]}`)
+      : tr(`🎤 ${names[0]} · next ${names.slice(1, 4).join(', ')}`, `🎤 Mluví: ${names[0]} · pak ${names.slice(1, 4).join(', ')}`);
+    const prev = showRun.prevTimer;
+    const expiration = prev.expiration > Date.now() ? prev.expiration : Date.now() + 15 * 60 * 1000;
+    if (store.state.session?.timer?.title !== title) showSetTimer(store, { ...prev, expiration, title });
+    showRun.info = { queue: names };
+  };
+  const speakersSync = (store) => {
+    if (!speakers || Array.isArray(store.state.vote?.nomination)) return;
+    const raised = showRaised(store);
+    const before = speakers.join();
+    speakers = speakers.filter((seat, i) => i === 0 || raised.includes(seat));
+    for (const seat of raised) if (!speakers.includes(seat)) speakers.push(seat);
+    if (speakers.join() !== before) { speakersTitle(store); postClock(); }
+  };
+  SHOW_HOOKS.push((store, mutation) => {
+    if (!speakers) return;
+    if (mutation.type === 'session/raiseHand' || mutation.type === 'session/setRaisedHands' || mutation.type === 'vote/nomination') speakersSync(store);
+  });
+  SHOWS.speakers = ({ action }) => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (action === 'next') {
+      if (!speakers?.length) return;
+      speakers.shift();
+      const raised = showRaised(store);
+      while (speakers.length && !raised.includes(speakers[0])) speakers.shift();
+      speakersTitle(store);
+      if (speakers.length) showGong(store);
+      postClock();
+      return;
+    }
+    if (showRun?.kind === 'speakers') { showEnd(); return; }
+    showBegin(store, 'speakers', () => { speakers = null; });
+    speakers = [];
+    showSay(tr('🎤 Speaker queue: raise your hand to speak — you get the floor in the order you raised it.',
+      '🎤 Fronta řečníků: kdo chce mluvit, zvedne ruku — slovo dostanete v pořadí zvednutí.'));
+    speakersSync(store);
+    speakersTitle(store);
+    postClock();
+  };
+
   // Raised hands outside nominations. botc.app's session.raisedHands is a Map
   // in raise order: raising adds the user at the end, changing the hand icon
   // keeps their place, lowering removes them (so a re-raise goes last), and

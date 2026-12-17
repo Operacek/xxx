@@ -1340,6 +1340,22 @@ let _listPicker = null;
 let _listPickerAnchor = null;
 let _listPickerClosedOnAnchor = false;
 
+// Show: Speaker queue (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'speakers', order: 180, label: '🎤 Speaker queue',
+  tip: 'Players raise a hand to speak; the timer title shows who has the floor and who is next. Next passes the floor on',
+  controls: '<button class="btn btn-ghost btn-sm" data-show-act="next" title="Give the floor to the next in the queue" hidden>Next ⏭</button><span class="show-note"></span>',
+  active: (shows) => shows.running === 'speakers',
+  click: () => sendShow('speakers'),
+  act: (action) => { if (action === 'next') sendShow('speakers', { action: 'next' }); },
+  sync: (row, vc) => {
+    const on = vc?.shows?.running === 'speakers';
+    const q = on ? (vc.shows.info?.queue ?? []) : [];
+    row.querySelector('[data-show-act="next"]').hidden = !q.length;
+    row.querySelector('.show-note').textContent = q.map(dn).join(' → ');
+  },
+});
+
 function closeListPicker() {
   if (!_listPicker || _listPicker.style.display === 'none') return;
   _listPicker.style.display = 'none';
