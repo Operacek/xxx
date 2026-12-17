@@ -9696,6 +9696,31 @@ let previewTimer = null;
 let sessionsOpen = false;
 let sessionsNotice = null; // { name, text, canPin } — the last add that didn't go in
 
+// Show: Draw a script (see "Storyteller shows" in page-bridge.js): a random
+// script from the library — from the favourites, if there are any — with a
+// few other names flashing past first. Before the game only.
+const scriptForShow = (s) => ({
+  author: s.author, name: s.name, roles: s.roles,
+  background: s.background ?? null, logo: s.logo ?? null, almanac: s.almanac ?? null, bootlegger: s.bootlegger ?? null,
+});
+const pickFrom = (xs) => xs[Math.floor(Math.random() * xs.length)];
+SHOW_BUTTONS.push({
+  id: 'drawScript', order: 90, label: '🎲 Draw a script',
+  tip: 'Before the game: a few script names flash on the timer and a random one from your library (your favourites, if you have any) is loaded for everyone',
+  active: (shows) => shows.running === 'script' && shows.info?.from === 'draw',
+  why: () => (!scriptLibrary.length ? 'Open your script library first (the scroll icon at the top)'
+    : currentState?.isRunning ? 'Only before the game starts' : ''),
+  click: () => {
+    const favs = scriptLibrary.filter(isScriptFavourite);
+    const pool = favs.length ? favs : scriptLibrary;
+    const script = pickFrom(pool);
+    const others = scriptLibrary.filter(s => s !== script);
+    const decoys = Array.from({ length: Math.min(6, others.length) }, () => pickFrom(others).name);
+    sendShow('script', { script: scriptForShow(script), decoys, from: 'draw',
+      intro: showLang === 'cs' ? '🎲 Losuji skript…' : '🎲 Drawing a script…' });
+  },
+});
+
 function savePreviewSessions() {
   try { localStorage.setItem(PREVIEW_KEY, JSON.stringify(previewSessions)); } catch { /* ignore */ }
 }
