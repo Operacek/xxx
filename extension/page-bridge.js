@@ -1409,6 +1409,56 @@
       .map(u => ({ id: String(u.id), name: u.username }));
   };
 
+  // ── Show: Final day ──
+  // When a day starts with three players alive (travellers aside), three
+  // gongs, a 🔥 title and a public message; the day timer then runs on with
+  // FINAL_DAY_EXTRA_MS more. Once per game, and only while switched on in the
+  // panel; the panel can also start it by hand.
+  const FINAL_DAY_EXTRA_MS = 3 * 60 * 1000;
+  let finaleAuto = true;
+  let finaleDoneFor = null; // the game (its start entry) it already ran for
+  const finaleGameKey = (store) => [...(store.state.game?.history ?? [])].reverse().find(h => h.type === 'start')?.id ?? null;
+  const finaleAlive = (store) => showOccupied(store).filter(seat => {
+    const p = store.state.players.players[seat];
+    return !p.status?.includes?.('dead') && p.role?.team !== 'traveller';
+  });
+  const runFinale = (store) => {
+    const alive = finaleAlive(store);
+    finaleDoneFor = finaleGameKey(store);
+    showBegin(store, 'finale');
+    const run = showRun;
+    const prev = run.prevTimer;
+    run.prevTimer = {
+      ...prev,
+      title: `🔥 ${prev.title || tr('Final day', 'Finálový den')}`,
+      expiration: prev.expiration > Date.now() ? prev.expiration + FINAL_DAY_EXTRA_MS : prev.expiration,
+    };
+    [0, 2600, 5200].forEach(ms => showLater((s) => showGong(s), ms));
+    showLater((s) => showTitle(s, tr(`🔥 FINAL DAY — ${alive.length} alive`, `🔥 FINÁLE — ${alive.length} živí`), 9000), 0);
+    showLater((s) => showSay(tr(`🔥 Final day! Still alive: ${alive.map(seat => showName(s, seat)).join(', ')}.`,
+      `🔥 Finálový den! Naživu zůstávají: ${alive.map(seat => showName(s, seat)).join(', ')}.`)), 1500);
+    showLater(() => showEnd(), 8000);
+  };
+  let finalePrimed = false;
+  SHOW_HOOKS.push((store, mutation) => {
+    const game = store.state.game;
+    const due = () => game?.isRunning && !store.getters['game/isNight'] && finaleAlive(store).length === 3;
+    // Opened mid-way through a final day (a reload): it already began.
+    if (!finalePrimed) { finalePrimed = true; if (due()) finaleDoneFor = finaleGameKey(store); }
+    if (!finaleAuto || showRun || !mutation.type.startsWith('game/')) return;
+    if (!due() || !showIsST(store) || finaleDoneFor === finaleGameKey(store)) return;
+    setTimeout(() => { const s = getStore(); if (s && !showRun && !s.getters['game/isNight']) runFinale(s); }, 1500);
+    finaleDoneFor = finaleGameKey(store);
+  });
+  SHOW_STATE.finale = () => ({ auto: finaleAuto });
+  SHOWS.finale = ({ action, value }) => {
+    const store = getStore();
+    if (!store || !showIsST(store)) return;
+    if (action === 'auto') { finaleAuto = !!value; postClock(); return; }
+    if (showRun?.kind === 'finale') { showEnd(); return; }
+    runFinale(store);
+  };
+
   // DOM fallback: spectators visible in the users panel (only while it's open)
   const scrapeSpectators = () => {
     return [...document.querySelectorAll('li.spectator')]

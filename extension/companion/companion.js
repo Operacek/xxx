@@ -7145,6 +7145,20 @@ function majorityNow() {
   return Math.ceil(alive / 2);
 }
 
+// Show: Final day (see page-bridge.js).
+SHOW_BUTTONS.push({
+  id: 'finale', order: 40, label: '🔥 Final day',
+  tip: 'Three gongs, a 🔥 title and a public message, and the day timer runs 3 minutes longer. Runs by itself when a day starts with three alive (if Auto is on); click to run it now',
+  controls: '<label class="tp-check show-auto"><input type="checkbox" data-show-act="auto" checked> Auto</label>',
+  active: (shows) => shows.running === 'finale',
+  click: () => sendShow('finale'),
+  act: (action, el) => { if (action === 'auto') sendShow('finale', { action: 'auto', value: el.checked }); },
+  sync: (row, vc) => {
+    const box = row.querySelector('[data-show-act="auto"]');
+    if (vc?.shows?.finale && document.activeElement !== box) box.checked = !!vc.shows.finale.auto;
+  },
+});
+
 function votesToExecute() {
   return Math.max(majorityNow(), (voteClock?.highscore ?? 0) + 1);
 }
