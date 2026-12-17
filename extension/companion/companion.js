@@ -10015,6 +10015,50 @@ function renderPreviewCard(entry) {
   </div>`;
 }
 
+// Show: Chaos script (see "Storyteller shows" in page-bridge.js): random
+// characters from Trouble Brewing, Bad Moon Rising, Sects & Violets and the
+// Carousel — 13 Townsfolk, 4 Outsiders, 4 Minions, 4 Demons — redrawn until
+// the library's difficulty estimate lands in the chosen range (or as close as
+// 300 draws get). Before the game only.
+const CHAOS_COUNTS = { townsfolk: 13, outsider: 4, minion: 4, demon: 4 };
+const CHAOS_EDITIONS = new Set(['tb', 'bmr', 'snv', 'carousel']);
+const CHAOS_LEVELS = { any: [1, 5], easy: [1, 2.6], medium: [2.6, 3.4], hard: [3.4, 5] };
+const chaosShuffle = (xs) => {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+function chaosScript(level) {
+  const [lo, hi] = CHAOS_LEVELS[level] ?? CHAOS_LEVELS.any;
+  const pool = {};
+  for (const r of _roles()) if (CHAOS_COUNTS[r.team] && CHAOS_EDITIONS.has(r.edition)) (pool[r.team] ??= []).push(r);
+  let best = null;
+  for (let i = 0; i < 300; i++) {
+    const rolesByTeam = Object.fromEntries(Object.entries(CHAOS_COUNTS).map(([team, n]) =>
+      [team, chaosShuffle(pool[team] ?? []).slice(0, n).map(r => ({ id: r.id, name: r.name, edition: r.edition }))]));
+    const score = scriptComplexity(rolesByTeam)?.score ?? 3;
+    const miss = score < lo ? lo - score : score > hi ? score - hi : 0;
+    if (!best || miss < best.miss) best = { rolesByTeam, score, miss };
+    if (!miss) break;
+  }
+  const name = `Chaos #${Math.floor(1000 + Math.random() * 9000)}`;
+  return { author: 'BOTC Tool', name, roles: Object.values(best.rolesByTeam).flat().map(r => ({ id: r.id })), score: best.score };
+}
+SHOW_BUTTONS.push({
+  id: 'chaosScript', order: 100, label: '🌀 Chaos script',
+  tip: 'Before the game: brews a random script (13 Townsfolk, 4 Outsiders, 4 Minions, 4 Demons from the base three and the Carousel) at the chosen difficulty and loads it for everyone',
+  controls: '<select class="show-select" data-show-act="level" title="Difficulty, as the script library estimates it"><option value="any">Any</option><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>',
+  active: (shows) => shows.running === 'script' && shows.info?.from === 'chaos',
+  why: () => (currentState?.isRunning ? 'Only before the game starts' : ''),
+  click: () => {
+    const level = document.querySelector('[data-show="chaosScript"] [data-show-act="level"]')?.value ?? 'any';
+    const { score, ...script } = chaosScript(level);
+    const decoys = Array.from({ length: 6 }, () => `Chaos #${Math.floor(1000 + Math.random() * 9000)}`);
+    sendShow('script', { script, decoys, from: 'chaos',
+      intro: showLang === 'cs' ? `🌀 Míchám chaos skript… (obtížnost ${score.toFixed(1)})` : `🌀 Brewing a chaos script… (difficulty ${score.toFixed(1)})` });
+  },
+});
+
 function renderSessions() {
   const list = document.getElementById('preview-list');
   if (!list || !sessionsOpen) return;
