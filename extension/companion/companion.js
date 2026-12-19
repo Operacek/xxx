@@ -43,6 +43,7 @@ let pinnedPlayers = new Set();
 let stMessage = [];
 let stRecipientIds = new Set();
 let viewRole = 'player'; // 'storyteller' | 'player' — snaps to amIStoryteller() whenever it changes; manual toggle overrides until then
+let stLayout = 'classic'; // storyteller look: 'classic' (all tools at once) | 'easy' (tabbed, step by step)
 let detectedRole = null; // last amIStoryteller() result seen, null until the first state with a known user id
 
 // Chips that tint their own cell. Default label is editable per chip.
@@ -383,6 +384,7 @@ function renderState(state) {
   messageFilter.render();
   updateVoiceBtn();
   updateTimerStatus();
+  notifyViews();
 }
 
 // A channel of our own, so nobody else is ever routed into it — the id only has
@@ -468,6 +470,7 @@ function timelineBlocks() {
 }
 
 function renderTimeline() {
+  notifyViews();
   const list = document.getElementById('timeline-log');
   const savedTop = list.scrollTop;
   const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -755,6 +758,7 @@ function renderNominations() {
   bindPhaseSeparators(list, collapsedPhases);
   list.scrollTop = atBottom ? list.scrollHeight : savedTop;
   applyHighlights(); applyPinnedHighlights();
+  notifyViews();
 }
 
 // ── Chats ─────────────────────────────────────────────────────────────────
@@ -9949,12 +9953,13 @@ function loadSettings() {
     if (typeof s.stGridLocked === 'boolean') stGridLocked = s.stGridLocked;
     if (Array.isArray(s.customTimerPresets)) customTimerPresets = s.customTimerPresets;
     if (Array.isArray(s.customSignalPresets)) customSignalPresets = s.customSignalPresets;
+    if (s.stLayout === 'easy' || s.stLayout === 'classic') stLayout = s.stLayout;
   } catch { /* localStorage unavailable / corrupt — use defaults */ }
 }
 
 function saveSettings() {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ mergePhases, highlightStatus, stGridLocked, customTimerPresets, customSignalPresets }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ mergePhases, highlightStatus, stGridLocked, customTimerPresets, customSignalPresets, stLayout }));
   } catch { /* ignore */ }
 }
 
@@ -9972,12 +9977,32 @@ function syncRoleSwitch() {
   rs.classList.toggle('on', isPlayer);
   rs.setAttribute('aria-checked', String(isPlayer));
   document.getElementById('role-toggle').classList.toggle('ct-active', isPlayer);
+  const current = isPlayer ? 'player' : stLayout === 'easy' ? 'storyteller-easy' : 'storyteller';
+  document.querySelectorAll('#role-toggle [data-view]').forEach(btn => {
+    const on = btn.dataset.view === current;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+}
+
+// The three looks of the panel: the player view, the classic storyteller view
+// (unchanged) and the tabbed storyteller view. player-view.js and st-easy.js
+// read body[data-view] and listen for these events.
+function currentViewKey() {
+  return viewRole === 'player' ? 'player' : stLayout === 'easy' ? 'st-easy' : 'st-classic';
+}
+let _viewNotifyPending = false;
+function notifyViews() {
+  if (_viewNotifyPending) return;
+  _viewNotifyPending = true;
+  setTimeout(() => { _viewNotifyPending = false; document.dispatchEvent(new CustomEvent('companion:render')); }, 0);
 }
 
 // Storyteller vs player view — follows amIStoryteller() on startup and whenever you
 // become / stop being storyteller; the manual toggle overrides it until the next change.
 function applyViewRole() {
   const isStoryteller = viewRole === 'storyteller';
+  document.body.dataset.view = currentViewKey();
   document.getElementById('st-tools-section')?.style.setProperty('display', isStoryteller ? '' : 'none');
   document.getElementById('players-section')?.style.setProperty('display', isStoryteller ? '' : 'none');
   document.getElementById('script-wrap')?.style.setProperty('display', isStoryteller ? '' : 'none');
@@ -9994,6 +10019,8 @@ function applyViewRole() {
   updateVotePlan();
   lastNotesKey = null; renderNotesGrid();
   renderReveal();
+  document.dispatchEvent(new CustomEvent('companion:view', { detail: { view: currentViewKey() } }));
+  notifyViews();
 }
 
 document.getElementById('role-switch').addEventListener('click', () => {
@@ -10003,8 +10030,13 @@ document.getElementById('role-switch').addEventListener('click', () => {
 });
 document.querySelectorAll('#role-toggle [data-view]').forEach(btn => {
   btn.addEventListener('click', () => {
-    if (viewRole === btn.dataset.view) return;
-    viewRole = btn.dataset.view;
+    const v = btn.dataset.view;
+    const role = v === 'player' ? 'player' : 'storyteller';
+    const layout = v === 'storyteller-easy' ? 'easy' : v === 'storyteller' ? 'classic' : stLayout;
+    if (viewRole === role && stLayout === layout) return;
+    viewRole = role;
+    stLayout = layout;
+    saveSettings();
     syncRoleSwitch();
     applyViewRole();
   });
@@ -10712,7 +10744,7 @@ chrome.runtime.onMessage.addListener((message) => {
     }
     else if (payload.type === 'WS_RECV' || payload.type === 'WS_SEND') { appendWsEvent(payload); }
     else if (payload.type === 'CONN') { applyConn(payload.data); }
-    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); updateCarouselButton(); updateMarkTeaseButton(); updateFunPanel(); }
+    else if (payload.type === 'VOTE_CLOCK') { voteClock = payload.data; notifyViews(); updateVoteClock(); updateVotePlan(); updateShutUpButton(); updateWheelButton(); updateCarouselButton(); updateMarkTeaseButton(); updateFunPanel(); }
     else if (payload.type === 'STALE_BRIDGE') { showStaleBridgeBanner(); }
     return;
   }

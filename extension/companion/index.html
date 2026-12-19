@@ -9,6 +9,7 @@
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Cormorant+Garamond:wght@600;700&display=swap" />
 	<link rel="stylesheet" href="style.css" />
+	<link rel="stylesheet" href="views.css" />
 	<script src="../data/gameThemes.js"></script>
 	<script src="themes.js"></script>
 	<script src="uimode.js"></script>
@@ -40,9 +41,10 @@
 			<button id="script-btn" class="header-icon-btn" title="Script Library" aria-label="Script Library"><svg class="btn-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h12a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"></path><path d="M8 9h7M8 13h7"></path></svg> Script</button>
 		</div>
 		<div id="role-toggle" class="color-toggle view-seg" role="group" aria-label="View as">
-			<button type="button" class="ct-label ct-left" data-view="storyteller">Storyteller</button>
+			<button type="button" class="ct-label vm-btn" data-view="storyteller" title="Vypravěč — všechny nástroje najednou (původní rozložení)">Vypravěč</button>
+			<button type="button" class="ct-label vm-btn" data-view="storyteller-easy" title="Vypravěč — nástroje rozdělené do záložek podle toho, co ve hře právě děláš">Vypravěč · přehledný</button>
 			<button class="ct-switch" id="role-switch" role="switch" aria-checked="false" aria-label="View as player" hidden></button>
-			<button type="button" class="ct-label ct-right" data-view="player">Player</button>
+			<button type="button" class="ct-label vm-btn" data-view="player" title="Hráčský pohled — tvoje role, hráči, skript a hlasování">Hráč</button>
 		</div>
 		<button id="st-role-btn" class="header-icon-btn">Become Storyteller</button>
 		<div id="hdr-tools">
@@ -60,6 +62,11 @@
 	</div>
 
 	<main>
+		<nav id="se-nav" class="vtabs" role="tablist" aria-label="Nástroje vypravěče"></nav>
+		<div id="se-guide" class="se-guide" aria-live="polite"></div>
+		<nav id="pv-nav" class="vtabs" role="tablist" aria-label="Hráčský panel"></nav>
+		<div id="pv-live" class="pv-live" hidden></div>
+		<div id="pv-root"></div>
 		<div id="vote-plan" class="vp" hidden>
 			<button id="vp-tile" class="vp-tile" type="button">
 				<svg class="vp-icon-flip" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><mask id="vp-knock"><rect width="24" height="24" fill="#fff"/><circle cx="17.5" cy="17.5" r="6.2" fill="#000"/></mask><g mask="url(#vp-knock)"><path transform="scale(.86)" stroke-width="2.03" d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></g><path d="M20.6 15.4a3.4 3.4 0 1 0 .3 3.4"/><path d="M21 12.4v3h-3"/></svg>
@@ -553,6 +560,9 @@
 	<script src="../data/nominationAlerts.js"></script>
 	<script src="../data/interactions.js"></script>
 	<script src="companion.js"></script>
+	<script src="view-tabs.js"></script>
+	<script src="player-view.js"></script>
+	<script src="st-easy.js"></script>
 </body>
 
 </html>

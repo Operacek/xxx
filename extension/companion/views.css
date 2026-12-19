@@ -1,0 +1,428 @@
+/* ══ Tabbed views: player view + storyteller "přehledný" ══════════════════════
+   The classic storyteller view (body[data-view="st-classic"]) is untouched:
+   every rule below is scoped to one of the two other views. Uses the panel's
+   own tokens (style.css :root), so the in-game glass look applies as well. */
+
+/* ── View switch in the header: three options ── */
+.view-seg .vm-btn { color: var(--muted); }
+.view-seg .vm-btn.active { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.view-seg .vm-btn:focus-visible, .vtab:focus-visible, .pw-read button:focus-visible,
+.pw-seg button:focus-visible, .se-btn:focus-visible, .pw-btn:focus-visible, .pw-claim:focus-visible,
+.pw-pname:focus-visible, .pw-link:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+/* Only the active view's own furniture shows. */
+#pv-nav, #pv-root, #pv-live, #se-nav, #se-guide { display: none; }
+body[data-view="player"] #pv-nav,
+body[data-view="st-easy"] #se-nav { display: flex; }
+body[data-view="player"] #pv-root,
+body[data-view="st-easy"] #se-guide { display: block; }
+body[data-view="player"] #pv-live:not([hidden]) { display: flex; }
+
+/* A section a tabbed view doesn't show right now. */
+body:not([data-view="st-classic"]) .vt-off { display: none !important; }
+
+/* ── Tab bar ── */
+.vtabs {
+  position: sticky;
+  top: var(--hdr-h, 60px);
+  z-index: 150;
+  gap: 2px;
+  margin: -20px -24px 0;
+  padding: 0 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.vtabs::-webkit-scrollbar { display: none; }
+.vtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: 500 13px/1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .12s, border-color .12s;
+}
+.vtab:hover { color: var(--text); }
+.vtab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.vtab.active .btn-icon { color: var(--accent-text); }
+.vtab-badge {
+  min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px;
+  background: var(--surface-3);
+  color: var(--text2);
+  font-size: 11px; font-weight: 600; line-height: 18px; text-align: center;
+}
+.vtab-badge-live { background: var(--accent); color: var(--on-accent); }
+.vtab-badge-night { background: rgba(160,150,255,.18); color: var(--night); }
+
+/* Tabbed views: the logs stack instead of sitting in four narrow columns. */
+body:not([data-view="st-classic"]) .main-grid { display: flex; flex-direction: column; gap: 28px; margin: 0; overflow: visible; }
+body:not([data-view="st-classic"]) .main-grid > section { padding: 0; margin: 0; border-left: none; }
+body:not([data-view="st-classic"]) :is(#timeline-section, #nominations-section, #chats-section, #messages-section) { max-height: none; }
+
+/* ══ Player view ═════════════════════════════════════════════════════════ */
+body[data-view="player"] main { max-width: 980px; margin: 0 auto; }
+#pv-root { min-width: 0; }
+#pv-root:empty { display: none !important; }
+
+.pw-muted { color: var(--muted); }
+.pw-pad { padding: 12px 0; }
+.pw-sub { font: 400 12px/1.4 var(--font); color: var(--muted); }
+.pw-hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 0 0 12px; max-width: 64ch; }
+.pw-k { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.pw-name {
+  display: inline-block; padding: 2px 8px; margin: 0 4px 4px 0;
+  border-radius: 6px; background: var(--surface-2); color: var(--text2); font-size: 12.5px;
+}
+.pw-link {
+  background: none; border: none; padding: 0; margin-left: auto;
+  font: 500 12.5px var(--font); color: var(--accent-text); cursor: pointer;
+}
+.pw-link:hover { text-decoration: underline; }
+.pw-btn {
+  flex-shrink: 0;
+  height: 34px; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+  font: 600 13px var(--font); cursor: pointer;
+}
+.pw-btn:hover { background: var(--surface-3); }
+
+.pw-block { margin-top: 26px; }
+.pw-h {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px;
+  margin: 0 0 12px; padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font: 600 20px/1.15 var(--font-display); color: var(--text);
+}
+
+.pw-empty { padding: 56px 0; text-align: center; font-size: 15px; color: var(--text2); }
+.pw-empty .pw-sub { margin-top: 6px; }
+
+/* Character tokens: the round game token, rim in the team's colour. */
+.pw-token {
+  position: relative; flex-shrink: 0;
+  display: inline-grid; place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #f1e7d0 0%, #d9c7a0 62%, #b8a37a 100%);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.25);
+  color: #3a2c14; font-family: var(--font-display); font-weight: 700;
+  overflow: hidden;
+}
+.pw-token img { width: 88%; height: 88%; object-fit: contain; }
+.pw-token-lg { width: 96px; height: 96px; font-size: 40px; box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--border), 0 10px 30px -10px rgba(0,0,0,.8); }
+.pw-token-md { width: 44px; height: 44px; font-size: 20px; }
+.pw-token-sm { width: 40px; height: 40px; font-size: 18px; }
+.pw-token-xs { width: 22px; height: 22px; font-size: 11px; }
+.pw-token-lg.team-townsfolk, .pw-token-lg.team-outsider { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--good), 0 10px 30px -10px rgba(0,0,0,.8); }
+.pw-token-lg.team-minion, .pw-token-lg.team-demon { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--evil), 0 10px 30px -10px rgba(0,0,0,.8); }
+.pw-token-lg.team-traveller { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--traveller), 0 10px 30px -10px rgba(0,0,0,.8); }
+.pw-token-empty { background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--border); }
+.pw-token-lg.pw-token-empty { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--border); }
+
+/* Live nomination strip — on every tab while a nomination is open. */
+.pv-live {
+  position: sticky; top: calc(var(--hdr-h, 60px) + 45px); z-index: 140;
+  align-items: center; flex-wrap: wrap; gap: 6px 14px;
+  margin: 14px 0 0; padding: 10px 14px;
+  border: 1px solid rgba(233,180,76,.35); border-radius: 10px;
+  background: linear-gradient(0deg, var(--accent-soft), var(--accent-soft)), var(--surface);
+}
+.pv-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pw-pulse 1.4s ease-in-out infinite; }
+@keyframes pw-pulse { 50% { opacity: .35; } }
+.pv-live-text { font-size: 13.5px; }
+.pv-live-count { font: 700 22px/1 var(--font-display); color: var(--accent-text); }
+.pv-live-count span { font-size: 15px; color: var(--muted); }
+.pv-live-me { font-size: 12px; color: var(--muted); }
+.pv-live-me.up { color: var(--yes); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .pv-live-dot { animation: none; } }
+
+/* Hero: who I am (left) and where the game is (right). */
+.pw-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px 32px;
+  margin-top: 22px;
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(233,180,76,.07), transparent 55%),
+    var(--surface);
+}
+.pw-hero-me { display: flex; gap: 22px; align-items: flex-start; min-width: 0; }
+.pw-me { min-width: 0; padding-top: 4px; }
+.pw-me-name { font: 700 30px/1.05 var(--font-display); color: var(--text); }
+.pw-me-sub { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.pw-ability { margin-top: 12px; font-size: 14px; line-height: 1.55; color: var(--text2); max-width: 58ch; }
+.pw-ability.pw-muted { color: var(--muted); font-size: 13px; }
+.pw-wakes { margin-top: 10px; font-size: 12.5px; color: var(--night); }
+.pw-bluffs { margin-top: 14px; }
+.pw-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; margin: 0 6px 6px 0; border-radius: 14px; background: var(--surface-2); font-size: 12.5px; }
+
+.pw-st-alive { color: var(--yes); }
+.pw-st-ghost { color: var(--text2); }
+.pw-st-spent { color: var(--dead); }
+
+.pw-hero-game { text-align: right; min-width: 170px; }
+.pw-phase { font: 700 42px/1 var(--font-display); color: var(--text); }
+.pw-phase.night { color: var(--night); }
+.pw-phase.day { color: var(--accent-text); }
+.pw-edition { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+.pw-stats { display: flex; justify-content: flex-end; gap: 22px; margin-top: 18px; }
+.pw-stats dt { font-size: 11.5px; color: var(--muted); }
+.pw-stats dd { font: 700 26px/1.1 var(--font-display); color: var(--text); }
+.pw-stats dd small { font-size: 16px; color: var(--muted); font-weight: 600; }
+
+@media (max-width: 640px) {
+  .pw-hero { grid-template-columns: 1fr; padding: 18px; }
+  .pw-hero-me { gap: 16px; }
+  .pw-token-lg { width: 72px; height: 72px; font-size: 30px; }
+  .pw-me-name { font-size: 25px; }
+  .pw-hero-game { text-align: left; display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .pw-phase { font-size: 30px; }
+  .pw-stats { grid-column: 1 / -1; justify-content: flex-start; margin-top: 12px; }
+}
+
+/* The vote plan, docked under the hero. */
+#pv-vote-slot:empty { display: none; }
+#pv-vote-slot { margin-top: 14px; }
+
+.pw-next {
+  display: flex; align-items: center; gap: 16px;
+  margin-top: 14px; padding: 12px 16px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+  background: var(--sunken);
+}
+.pw-next p { flex: 1; font-size: 13.5px; line-height: 1.5; color: var(--text2); }
+@media (max-width: 520px) { .pw-next { flex-direction: column; align-items: stretch; } }
+
+/* Setup for this player count. */
+.pw-setup { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.pw-setup-cell { padding: 12px 14px; background: var(--surface); }
+.pw-setup-cell b { display: block; font: 700 28px/1 var(--font-display); }
+.pw-setup-cell span { font-size: 12px; color: var(--muted); }
+.pw-setup-cell.team-townsfolk b { color: var(--townsfolk); }
+.pw-setup-cell.team-outsider b { color: var(--outsider); }
+.pw-setup-cell.team-minion b { color: var(--minion); }
+.pw-setup-cell.team-demon b { color: var(--demon); }
+
+/* Today's nominations. */
+.pw-noms { list-style: none; }
+.pw-nom {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 96px; align-items: center; gap: 12px;
+  padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 13.5px;
+}
+.pw-nom-n { font: 700 18px var(--font-display); }
+.pw-nom-res { font-size: 12px; color: var(--muted); text-align: right; }
+.pw-nom.lead .pw-nom-res { color: var(--evil); font-weight: 600; }
+.pw-nom.live .pw-nom-res { color: var(--accent-text); font-weight: 600; }
+.pw-who { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 16px; }
+@media (max-width: 560px) { .pw-who { grid-template-columns: 1fr; } }
+
+.pw-recent { list-style: none; }
+.pw-recent li { display: flex; align-items: center; gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text2); }
+.pw-recent .pw-name { margin: 0; }
+.pw-recent .ev-death .pw-name { text-decoration: line-through; text-decoration-color: var(--dead); }
+.pw-when { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+/* Toolbars and segmented controls. */
+.pw-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 10px; }
+.pw-sticky { position: sticky; top: calc(var(--hdr-h, 60px) + 45px); z-index: 20; padding: 12px 0; margin: 0; background: var(--bg); }
+.pw-tally { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+.pw-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 9px; background: var(--sunken); border: 1px solid var(--border); }
+.pw-seg button {
+  height: 28px; padding: 0 11px; border: none; border-radius: 6px;
+  background: none; color: var(--muted); font: 500 12.5px var(--font); cursor: pointer;
+}
+.pw-seg button:hover { color: var(--text); }
+.pw-seg button.active { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.pw-h .pw-seg { margin-left: auto; font-family: var(--font); }
+.pw-search {
+  flex: 1 1 240px; min-width: 0; height: 36px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--sunken); color: var(--text); font: 13.5px var(--font);
+}
+.pw-search:focus { outline: none; border-color: var(--accent); }
+
+/* Player list. */
+.pw-plist { list-style: none; }
+.pw-p {
+  display: grid;
+  grid-template-columns: 26px 10px minmax(0, 1fr) minmax(120px, 190px) auto;
+  align-items: center; gap: 10px;
+  min-height: 52px; padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.pw-p.me { background: linear-gradient(90deg, var(--accent-soft), transparent 70%); }
+.pw-p.read-evil { box-shadow: inset 3px 0 0 var(--evil); }
+.pw-p.read-good { box-shadow: inset 3px 0 0 var(--good); }
+.pw-seat { font: 600 12px var(--font); color: var(--muted); text-align: right; }
+.pw-life { width: 10px; height: 10px; border-radius: 50%; }
+.pw-life-alive { background: var(--yes); }
+.pw-life-ghost { border: 2px solid var(--text2); }
+.pw-life-spent { border: 2px solid var(--dead); opacity: .7; }
+.pw-pmain { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pw-pname {
+  align-self: flex-start; max-width: 100%;
+  background: none; border: none; padding: 0; text-align: left;
+  font: 600 14px var(--font); color: var(--text); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pw-pname:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pw-pname small { font-weight: 500; color: var(--accent-text); }
+.pw-p.dead .pw-pname { color: var(--muted); }
+.pw-pflags:empty { display: none; }
+.pw-flag, .pw-warn { display: inline-block; margin-right: 5px; padding: 1px 7px; border-radius: 5px; font-size: 11px; }
+.pw-flag { background: var(--surface-2); color: var(--text2); }
+.pw-warn { background: rgba(255,107,97,.14); color: var(--minion); font-weight: 600; }
+.pw-claim {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 34px; min-width: 0; padding: 0 10px 0 6px;
+  border: 1px solid var(--border); border-radius: 17px;
+  background: var(--surface); color: var(--text2);
+  font: 500 13px var(--font); cursor: pointer; overflow: hidden;
+}
+.pw-claim span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pw-claim.empty { border-style: dashed; color: var(--muted); padding-left: 12px; }
+.pw-claim:hover { border-color: var(--muted); color: var(--text); }
+.pw-claim.team-townsfolk { color: var(--townsfolk); }
+.pw-claim.team-outsider { color: var(--outsider); }
+.pw-claim.team-minion { color: var(--minion); }
+.pw-claim.team-demon { color: var(--demon); }
+.pw-claim.team-traveller { color: var(--traveller); }
+.pw-read { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.pw-read button {
+  height: 32px; min-width: 34px; padding: 0 10px;
+  border: none; background: var(--sunken); color: var(--muted);
+  font: 500 12.5px var(--font); cursor: pointer;
+}
+.pw-read button + button { border-left: 1px solid var(--border); }
+.pw-read button:hover { color: var(--text); }
+.pw-read [data-read="good"].on { background: rgba(95,143,234,.22); color: #b9cffa; font-weight: 600; }
+.pw-read [data-read="evil"].on { background: rgba(255,107,97,.2); color: #ffc0ba; font-weight: 600; }
+.pw-read [data-read=""].on { background: var(--surface-3); color: var(--text); }
+@media (max-width: 640px) {
+  .pw-p { grid-template-columns: 22px 10px minmax(0, 1fr) auto; row-gap: 8px; padding: 10px 2px; }
+  .pw-pmain { grid-column: 3 / 5; }
+  .pw-claim { grid-column: 3; grid-row: 2; justify-self: start; max-width: 100%; }
+  .pw-read { grid-column: 4; grid-row: 2; }
+  .pw-read button { min-width: 30px; padding: 0 8px; }
+  .pw-tally { margin-left: 0; }
+}
+
+/* Script reference. */
+.pw-team { margin-top: 18px; }
+.pw-team-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font: 600 19px var(--font-display); }
+.pw-team-h span { font: 500 12px var(--font); color: var(--muted); }
+.pw-team.team-townsfolk .pw-team-h { color: var(--townsfolk); }
+.pw-team.team-outsider .pw-team-h { color: var(--outsider); }
+.pw-team.team-minion .pw-team-h { color: var(--minion); }
+.pw-team.team-demon .pw-team-h { color: var(--demon); }
+.pw-team.team-traveller .pw-team-h { color: var(--traveller); }
+.pw-team ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); column-gap: 28px; }
+.pw-role { display: flex; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.pw-role > div { min-width: 0; }
+.pw-role-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; font-weight: 600; font-size: 14px; }
+.pw-role-wake { font-size: 11.5px; font-weight: 500; color: var(--night); }
+.pw-role p { margin-top: 3px; font-size: 13px; line-height: 1.5; color: var(--text2); }
+.pw-role-claims { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.pw-role-claims .pw-name { margin: 0 0 0 4px; }
+
+.pw-night-list { list-style: none; columns: 220px 3; column-gap: 28px; }
+.pw-night-list li { display: flex; align-items: center; gap: 8px; padding: 5px 0; break-inside: avoid; font-size: 13px; counter-increment: none; }
+.pw-night-marker { color: var(--muted); font-style: italic; }
+
+/* Embedded in the game (narrow drawer): tighter. */
+html[data-embed="1"] .vtabs { margin: -20px -14px 0; padding: 0 6px; }
+html[data-embed="1"] .vtab { padding: 0 10px; }
+html[data-embed="1"] .pw-hero { grid-template-columns: 1fr; }
+html[data-embed="1"] .pw-hero-game { text-align: left; }
+html[data-embed="1"] .pw-stats { justify-content: flex-start; }
+
+/* ══ Storyteller "přehledný" ═════════════════════════════════════════════ */
+.se-guide {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+  background: var(--surface);
+}
+.se-guide-text { font-size: 14px; line-height: 1.5; color: var(--text); }
+.se-guide-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.se-btn {
+  height: 32px; padding: 0 13px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+  font: 600 12.5px var(--font); cursor: pointer;
+}
+.se-btn:hover { background: var(--surface-3); }
+.se-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.se-btn.primary:hover { background: var(--accent-hover); }
+.se-follow { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+
+/* One tab at a time inside the storyteller tools. */
+body[data-view="st-easy"] #st-tools-body { grid-template-columns: minmax(0, 1fr); border-bottom: none; }
+body[data-view="st-easy"] #st-tab-signal, body[data-view="st-easy"] #st-tab-timer { border: none; }
+body[data-view="st-easy"] .st-tab-panel { max-width: 720px; width: 100%; margin: 0 auto; }
+
+/* Stůl: the grimoire and the nomination, with the phase controls beside it. */
+body[data-se-tab="stul"] #st-tools-body { grid-template-columns: minmax(0, 1fr) minmax(260px, 300px); }
+@media (max-width: 900px) {
+  body[data-se-tab="stul"] #st-tools-body { grid-template-columns: minmax(0, 1fr); }
+  body[data-se-tab="stul"] #st-tab-timer { border-left: none !important; border-top: 1px solid var(--line); }
+}
+body[data-se-tab="stul"] #st-tab-signal,
+body[data-se-tab="stul"] :is(#vote-drive, #players-seat-actions, #fun-tricks),
+body[data-se-tab="stul"] #st-tab-timer > :not(.st-tab-panel-head, #next-phase-btn, .st-btn-pair, #timer-status, .st-spacer, #endgame-actions) { display: none !important; }
+body[data-se-tab="stul"] #night-view-switch { display: none !important; }
+body[data-se-tab="stul"] #st-tab-timer { border-left: 1px solid var(--line); }
+
+/* Noc: the night order, full width. */
+body[data-se-tab="noc"] :is(#st-tab-signal, #players-section),
+body[data-se-tab="noc"] #st-tab-timer > :not(.st-tab-panel-head, #next-phase-btn, #night-order-section) { display: none !important; }
+
+/* Signály. */
+body[data-se-tab="signal"] :is(#players-section, #st-tab-timer) { display: none !important; }
+
+/* Časovač + konec hry. */
+body[data-se-tab="casovac"] :is(#st-tab-signal, #players-section),
+body[data-se-tab="casovac"] #st-tab-timer > :is(#next-phase-btn, .st-btn-pair, #st-shows, .st-tab-divider, #night-order-section) { display: none !important; }
+
+/* Sezení: the circle plus the seating tools, no voting or show buttons. */
+body[data-se-tab="sezeni"] :is(#st-tab-signal, #st-tab-timer),
+body[data-se-tab="sezeni"] :is(#players-top-actions, #vote-target, #vote-drive, #fun-tricks, #nom-setup, #vd-core, #day-alerts),
+body[data-se-tab="sezeni"] :is(#players-carousel-btn, #players-mark-tease-btn),
+body[data-se-tab="sezeni"] #players-seat-actions .seat-actions-group:nth-child(3) { display: none !important; }
+
+/* Zábava: everything just for fun, in one place. */
+body[data-se-tab="zabava"] #st-tab-signal,
+body[data-se-tab="zabava"] :is(#players-top-actions, #vote-target, #nom-setup, #vd-core, #day-alerts),
+body[data-se-tab="zabava"] :is(#players-swap-btn, #players-shuffle-btn, #players-rotate-ccw-btn, #players-rotate-cw-btn),
+body[data-se-tab="zabava"] #players-seat-actions .seat-actions-group:nth-child(2),
+body[data-se-tab="zabava"] #st-tab-timer > :not(#st-shows) { display: none !important; }
+body[data-se-tab="zabava"] #st-shows[open] > summary { margin-bottom: 10px; }
+
+/* Player view rhythm: the page gap is tighter than the storyteller's. */
+body[data-view="player"] main { gap: 16px; }
+body[data-view="player"] .pv-live { margin: 0; }
+body[data-view="player"] .pw-hero { margin-top: 0; }
+body[data-view="st-easy"] .se-guide { margin-top: 0; }
+/* The night order is a sequence: number the characters who wake. */
+.pw-night-list { counter-reset: pw-wake; }
+.pw-night-list li:not(.pw-night-marker):not(.pw-muted)::before {
+  counter-increment: pw-wake; content: counter(pw-wake);
+  min-width: 18px; text-align: right; font-size: 11.5px; color: var(--muted);
+}
