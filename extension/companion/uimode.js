@@ -32,6 +32,12 @@
       b.classList.toggle('active', b.dataset.mode === mode));
 
     sendBg({ type: 'GET_UI_MODE' }).then((r) => reflect(r?.mode === 'local' ? 'local' : 'tab'));
+    // Another panel (the in-game one, or a second tab) may switch the mode.
+    try {
+      chrome.storage.onChanged.addListener((ch, area) => {
+        if (area === 'local' && ch.uiMode) reflect(ch.uiMode.newValue === 'local' ? 'local' : 'tab');
+      });
+    } catch { /* no extension APIs (dev harness) */ }
 
     wrap.addEventListener('click', async (e) => {
       const btn = e.target.closest('.ui-mode-btn');
@@ -43,6 +49,8 @@
       // every botc.app tab. From inside the overlay, switching back to "V záložce"
       // also pops the real browser tab open.
       if (mode === 'tab' && isEmbed) await sendBg({ type: 'OPEN_COMPANION_TAB' });
+      // From the separate tab, "Ve hře" takes you to the game, where the panel now is.
+      if (mode === 'local' && !isEmbed) await sendBg({ type: 'FOCUS_GAME_TAB' });
     });
   }
 

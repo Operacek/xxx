@@ -970,6 +970,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return false;
   }
+  if (message.type === 'FOCUS_GAME_TAB') {
+    (async () => {
+      const tab = await anyBotcTab();
+      if (!tab) return;
+      await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+      if (tab.windowId !== undefined) chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    })();
+    return false;
+  }
   if (message.type === 'GET_UI_MODE') {
     getUiMode().then((mode) => sendResponse({ mode }));
     return true;

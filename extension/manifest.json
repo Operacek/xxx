@@ -3,46 +3,76 @@
   "name": "BOTC Tool",
   "version": "0.2.0",
   "description": "Companion panel for Blood on the Clocktower Online",
-
-  "permissions": ["storage", "unlimitedStorage", "tabs", "scripting"],
-  "host_permissions": ["https://botc.app/*"],
-  "optional_host_permissions": ["<all_urls>"],
-
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://botc.app/*"
+  ],
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-
   "background": {
     "service_worker": "background.js",
-    "scripts": ["background.js"]
+    "scripts": [
+      "background.js"
+    ]
   },
-
   "content_scripts": [
     {
-      "matches": ["https://botc.app/*"],
-      "js": ["page-bridge.js"],
+      "matches": [
+        "https://botc.app/*"
+      ],
+      "js": [
+        "page-bridge.js"
+      ],
       "run_at": "document_start",
       "all_frames": false,
       "world": "MAIN"
     },
     {
-      "matches": ["https://botc.app/*"],
-      "js": ["injector.js"],
+      "matches": [
+        "https://botc.app/*"
+      ],
+      "js": [
+        "injector.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://botc.app/*"
+      ],
+      "js": [
+        "data/gameThemes.js",
+        "game-themes.js"
+      ],
       "run_at": "document_start",
       "all_frames": false
     }
   ],
-
   "web_accessible_resources": [
     {
-      "resources": ["companion/*", "data/*", "icons/*"],
-      "matches": ["https://botc.app/*"]
+      "resources": [
+        "companion/*",
+        "data/*",
+        "icons/*"
+      ],
+      "matches": [
+        "https://botc.app/*"
+      ]
     }
   ],
-
   "action": {
     "default_title": "Open BOTC Companion",
     "default_icon": {
@@ -52,7 +82,6 @@
       "128": "icons/icon128.png"
     }
   },
-
   "browser_specific_settings": {
     "gecko": {
       "id": "botc-tool@local",

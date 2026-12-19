@@ -71,7 +71,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const label = document.createElement('div');
     label.className = 'label';
     label.textContent = LABEL_TEXT;
-    label.title = 'BOTC Companion';
+    label.title = 'BOTC Companion — otevřít / zavřít (Alt+C)';
     label.setAttribute('role', 'button');
     label.tabIndex = 0;
     aside.appendChild(label);
@@ -249,7 +249,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     open = false; clearInterval(fitTimer); fitTimer = null;
   }
 
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) setOpen(false); });
+  document.addEventListener('keydown', (e) => {
+    if (!active) return;
+    if (e.key === 'Escape' && open) { setOpen(false); return; }
+    // Alt+C opens / closes the panel from anywhere in the game, except while typing.
+    const typing = e.target?.closest?.('input, textarea, [contenteditable="true"]');
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyC') && !typing) { e.preventDefault(); setOpen(!open); }
+  });
   window.addEventListener('resize', () => {
     if (!drawer) return;
     width = clampW(width);

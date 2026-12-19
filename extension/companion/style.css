@@ -4502,28 +4502,34 @@ tr:hover .pin-hl-btn, .pin-hl-btn:focus-visible { opacity: 0.55; }
 .fun-bingo-line { grid-column: 1 / -1; text-align: center; font-size: 12px; color: var(--accent-text); font-weight: 600; padding-top: 2px; }
 @container (max-width: 520px) { .fun-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fun-cols { grid-template-columns: 1fr; } }
 
-/* ── Appearance theme picker (themes.js) ── */
+/* ── "Vzhled hry" picker (themes.js) ── */
 .theme-picker { position: relative; display: inline-flex; }
 .theme-menu[hidden] { display: none; }
 .theme-menu {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 240;
-  width: 260px; max-height: 70vh; overflow: auto; padding: 6px;
+  width: 290px; max-height: 72vh; overflow: auto; padding: 6px;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: 0 18px 40px -16px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.02);
-  display: flex; flex-direction: column; gap: 2px;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
 }
+html[data-embed="1"] .theme-menu { left: 0; right: auto; background: rgba(20,15,30,0.94); }
+.theme-menu-head { padding: 6px 9px 8px; font-weight: 700; font-size: 12px; color: var(--text); }
+.theme-menu-head span { display: block; font-weight: 500; font-size: 11px; color: var(--muted); margin-top: 1px; }
+.theme-menu-list { display: flex; flex-direction: column; gap: 2px; }
 .theme-opt {
   display: flex; align-items: center; gap: 11px; width: 100%; text-align: left;
   padding: 8px 9px; border: 0; border-radius: 9px; cursor: pointer;
   background: transparent; color: var(--text); font-family: var(--font); font-size: 12px;
 }
-.theme-opt:hover { background: var(--surface-3); }
+.theme-opt:hover, .theme-opt:focus-visible { background: var(--surface-3); outline: none; }
 .theme-opt[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .theme-chips { display: inline-flex; flex: 0 0 auto; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
-.theme-chip { width: 15px; height: 26px; display: block; }
-.theme-opt-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.theme-chip { width: 15px; height: 28px; display: block; }
+.theme-opt-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .theme-opt-name { font-weight: 600; }
 .theme-opt-note { color: var(--muted); font-size: 11px; }
+.theme-opt-check { color: var(--accent-text); font-weight: 700; visibility: hidden; }
+.theme-opt[aria-pressed="true"] .theme-opt-check { visibility: visible; }
 
 /* ── Panel placement toggle (uimode.js) ── */
 .ui-mode { display: inline-flex; }
@@ -4542,3 +4548,8 @@ html[data-embed="1"], html[data-embed="1"] body { background: transparent; }
 html[data-embed="1"] body { min-width: 0; }
 html[data-embed="1"] header { position: sticky; top: 0; padding: 8px 14px; min-height: 0; gap: 8px 12px; }
 html[data-embed="1"] header h1 { font-size: 21px; }
+/* Narrow in-game panel: let section headers wrap instead of running off the
+   right edge, and never scroll sideways. */
+html[data-embed="1"] body { overflow-x: hidden; }
+html[data-embed="1"] section > h2, html[data-embed="1"] .side-panel-header { flex-wrap: wrap; row-gap: 6px; }
+html[data-embed="1"] main, html[data-embed="1"] .main { padding-left: 14px; padding-right: 14px; }
