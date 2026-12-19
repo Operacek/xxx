@@ -8,22 +8,36 @@
 // left tab rail that opens the companion as a docked drawer, so there's no
 // separate browser tab to switch to. Personal to this browser; no game state.
 
+// The background re-injects this file into a botc.app tab that doesn't answer
+// (one opened before the extension loaded, or after an extension update). It
+// can land in the same isolated world as an earlier copy, so everything lives
+// in one function scope — a second copy must not die on redeclared names.
+// A copy whose extension instance is still alive stays in charge; one left
+// over from before an update (its chrome.runtime is gone) hands over: its
+// listeners are removed and its in-game tab and drawer taken down.
+(() => {
+const runtimeAlive = () => { try { return !!chrome.runtime?.id; } catch { return false; } };
+const previous = window.__botcInjector;
+if (previous?.alive?.()) return;
+try { previous?.retire?.(); } catch { /* best effort */ }
+
 const safePost = (msg) => {
   try { chrome.runtime.sendMessage(msg); } catch { /* extension reloaded, ignore */ }
 };
 
 // Listen for messages from page-bridge.js and relay to background
-window.addEventListener('message', (event) => {
+const onPageMessage = (event) => {
   if (event.source !== window || event.data?.source !== 'botc-bridge') return;
   safePost({ type: 'BOTC_UPDATE', payload: event.data.payload });
-});
+};
+window.addEventListener('message', onPageMessage);
 
 // Messages the injector consumes itself — they must not be relayed to the page.
 const OVERLAY_MSGS = new Set(['OVERLAY_TOGGLE', 'OVERLAY_SHOW', 'OVERLAY_HIDE', 'UI_MODE_CHANGED']);
 
 // Listen for background requests. Overlay control is handled here; everything
 // else is relayed verbatim to page-bridge.js, which dispatches on `type`.
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+const onBackgroundMessage = (message, sender, sendResponse) => {
   if (typeof message?.type !== 'string') return;
   if (OVERLAY_MSGS.has(message.type)) {
     handleOverlayMessage(message);
@@ -32,7 +46,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   window.postMessage({ source: 'botc-bridge-cmd', ...message }, '*');
   sendResponse({ ok: true });
-});
+};
+chrome.runtime.onMessage.addListener(onBackgroundMessage);
 
 // ── In-game companion tab ("V okně" mode) ───────────────────────────────────
 // A "Companion" tab sits in botc.app's own left tab rail, under Voice / Text /
@@ -288,3 +303,13 @@ function handleOverlayMessage(message) {
   else if (message.type === 'OVERLAY_HIDE') o.hide();
   else if (message.type === 'UI_MODE_CHANGED') o.setMode(message.mode);
 }
+
+window.__botcInjector = {
+  alive: runtimeAlive,
+  retire: () => {
+    window.removeEventListener('message', onPageMessage);
+    try { chrome.runtime.onMessage.removeListener(onBackgroundMessage); } catch { /* context gone */ }
+    try { window.__botcOverlay?.setMode?.('tab'); } catch { /* ignore */ }
+  },
+};
+})();

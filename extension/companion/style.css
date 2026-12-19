@@ -4553,3 +4553,15 @@ html[data-embed="1"] header h1 { font-size: 21px; }
 html[data-embed="1"] body { overflow-x: hidden; }
 html[data-embed="1"] section > h2, html[data-embed="1"] .side-panel-header { flex-wrap: wrap; row-gap: 6px; }
 html[data-embed="1"] main, html[data-embed="1"] .main { padding-left: 14px; padding-right: 14px; }
+
+/* ── Šeptání teď (storyteller) ── */
+.whispers-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); font: 600 11px var(--font); vertical-align: middle; }
+.whispers-count:empty { display: none; }
+.whispers-list { display: flex; flex-direction: column; gap: 6px; }
+.whispers-empty { color: var(--muted); font-size: 12px; padding: 4px 2px; }
+.whisper-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+.whisper-row.here { border-color: var(--accent); background: var(--accent-soft); }
+.whisper-main { flex: 1; min-width: 0; }
+.whisper-names { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.whisper-meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.whisper-join { flex: 0 0 auto; }

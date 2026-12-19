@@ -2074,6 +2074,17 @@
       // Voice channel we are currently in ('' when not in a call) — live store only,
       // never persisted. Drives the companion's join/leave button state.
       chatChannel: getStore()?.state?.chat?.channel ?? '',
+      // Who is in which voice channel right now (chat.userChannels: userId →
+      // channel id), grouped per channel. `private-…` is a whisper, `night-…` a
+      // night call. Only someone with grimoire access (the storyteller) may join
+      // a private one — botc.app's own rule (toggleChannel), mirrored below.
+      channels: (() => {
+        const uc = getStore()?.state?.chat?.userChannels;
+        const by = {};
+        try { uc?.forEach?.((ch, uid) => { if (ch) (by[ch] ||= []).push(String(uid)); }); } catch { /* ignore */ }
+        return Object.entries(by).map(([id, members]) => ({ id, kind: String(id).split('-')[0], members }));
+      })(),
+      canJoinPrivate: !!getStore()?.getters?.['user/hasGrimoireAccess'],
       // The end-of-game reveal: botc.app is in it while the game runs and its
       // history has an 'end'. The result is announced once a storyteller is
       // 'revealed'; each seat's own 'revealed' is in its status.
@@ -2379,6 +2390,7 @@
       // all); the background dedups the two sources against each other.
       if (mutation.type === 'chat/setUserChannel' && mutation.payload?.userId != null) {
         post({ type: 'STORE_EVENT', name: 'channelChange', data: { userId: String(mutation.payload.userId), channel: mutation.payload.value || '' } });
+        debouncedSend(); // the panel's live list of conversations
       }
       if (mutation.type === 'chat/addTextMessageIndicator' && mutation.payload?.senderId != null && mutation.payload?.recipientId) {
         const { senderId, recipientId, length } = mutation.payload;
@@ -2498,7 +2510,15 @@
         // The app has no join action — a store plugin watches this mutation and
         // does both halves (emits channelChange on the socket and opens the
         // local audio connection), so committing it is the whole join. '' leaves.
-        if (store) store.commit('chat/setChannel', event.data.channel ?? '');
+        const channel = event.data.channel ?? '';
+        const isPrivate = ['private', 'night'].includes(String(channel).split('-')[0]);
+        // Same rule as the app's own toggleChannel: private and night calls are
+        // open only to someone with grimoire access; anyone may leave.
+        if (store && channel && isPrivate && !store.getters?.['user/hasGrimoireAccess']) return;
+        if (store) {
+          if (store.state.chat?.following) store.commit('chat/setFollowing', '');
+          store.commit('chat/setChannel', channel);
+        }
         debouncedSend();
       } catch { /* page not ready or store unavailable */ }
     }

@@ -310,6 +310,7 @@ function syncPlayerMetaFromGrimoire() {
 function renderState(state) {
   if (!state) return;
   currentState = { ...state, roles: enrichRoles(state.roles) };
+  renderWhispers();
   if (state.voteClock !== undefined) voteClock = state.voteClock;
   syncPlayerMetaFromGrimoire();
   document.getElementById('no-data-banner')?.remove();
@@ -9981,6 +9982,7 @@ function applyViewRole() {
   document.getElementById('players-section')?.style.setProperty('display', isStoryteller ? '' : 'none');
   document.getElementById('script-wrap')?.style.setProperty('display', isStoryteller ? '' : 'none');
   document.getElementById('clear-grimoire-btn')?.style.setProperty('display', isStoryteller ? '' : 'none');
+  renderWhispers();
   // The notes grid shows in both views: below the ST tools for the
   // storyteller (night steps and deaths fill it in), on top for a player.
   const notes = document.getElementById('notes-section');
@@ -10781,3 +10783,61 @@ chrome.runtime.onMessage.addListener((message) => {
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 })();
 
+
+
+// ── Šeptání teď (storyteller) ───────────────────────────────────────────────
+// Every private whisper and night call happening right now, who is in it and
+// for how long, with a one-click Připojit / Odejít. Joining a private call is
+// botc.app's own storyteller right (grimoire access), so the section shows only
+// in the storyteller view and only while the app grants it; the bridge checks
+// the same rule again before joining.
+const whisperFirstSeen = new Map(); // channel id → when this panel first saw it
+function whisperName(userId) {
+  const id = String(userId);
+  const p = currentState?.players?.find(x => String(x.id) === id);
+  if (p) return p.name || (Number.isInteger(p.seat) ? `Seat ${p.seat + 1}` : id);
+  if ((currentState?.storytellers ?? []).some(x => String(x?.id ?? x) === id)) return 'Vypravěč';
+  return nameMap?.[id] ?? 'Divák';
+}
+function whisperAge(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`;
+}
+function renderWhispers() {
+  const section = document.getElementById('whispers-section');
+  const list = document.getElementById('whispers-list');
+  if (!section || !list) return;
+  const show = viewRole === 'storyteller' && !!currentState?.canJoinPrivate;
+  section.style.display = show ? '' : 'none';
+  if (!show) return;
+  const all = (currentState?.channels ?? []).filter(c => c.kind === 'private' || c.kind === 'night');
+  const now = Date.now();
+  for (const c of all) if (!whisperFirstSeen.has(c.id)) whisperFirstSeen.set(c.id, now);
+  for (const id of [...whisperFirstSeen.keys()]) if (!all.some(c => c.id === id)) whisperFirstSeen.delete(id);
+  const mine = currentState?.chatChannel || '';
+  document.getElementById('whispers-count').textContent = all.length ? String(all.length) : '';
+  if (!all.length) { list.innerHTML = '<div class="whispers-empty">Nikdo zrovna nešeptá.</div>'; return; }
+  all.sort((a, b) => (whisperFirstSeen.get(a.id) ?? 0) - (whisperFirstSeen.get(b.id) ?? 0));
+  list.innerHTML = all.map((c) => {
+    const here = c.id === mine;
+    const names = c.members.map(whisperName).map(n => esc(n)).join(' · ');
+    const kind = c.kind === 'night' ? '🌙 Noční hovor' : '🤫 Šeptání';
+    return `<div class="whisper-row${here ? ' here' : ''}">
+      <div class="whisper-main"><div class="whisper-names">${names || '—'}</div>
+        <div class="whisper-meta">${kind} · ${c.members.length} ${c.members.length === 1 ? 'člověk' : c.members.length < 5 ? 'lidé' : 'lidí'} · ${whisperAge(now - (whisperFirstSeen.get(c.id) ?? now))}</div></div>
+      <button type="button" class="btn ${here ? 'btn-ghost' : 'btn-primary'} btn-sm whisper-join" data-channel="${esc(c.id)}">${here ? 'Odejít' : 'Připojit'}</button>
+    </div>`;
+  }).join('');
+}
+document.getElementById('whispers-list')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.whisper-join');
+  if (!btn) return;
+  const ch = btn.dataset.channel;
+  const leaving = currentState?.chatChannel === ch;
+  sendBg({ type: 'JOIN_CHANNEL', channel: leaving ? '' : ch });
+  // Optimistic, like the voice button: the confirming state can take a moment.
+  currentState = { ...currentState, chatChannel: leaving ? '' : ch };
+  if (typeof updateVoiceBtn === 'function') updateVoiceBtn();
+  renderWhispers();
+});
+setInterval(renderWhispers, 15000);
