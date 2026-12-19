@@ -1,4 +1,4 @@
-// ── Panel placement toggle: "V záložce" vs "V okně" (local overlay) ──────────
+// ── Panel placement toggle: "V záložce" vs "Ve hře" (in-game tab) ──────────
 // Adds a small segmented control to the header. "V okně" (local) docks the whole
 // panel inside the botc.app window as a movable overlay; "V záložce" keeps it in
 // its own browser tab. The choice lives in the background (shared across tabs
@@ -24,7 +24,7 @@
     wrap.innerHTML = `
       <div id="ui-mode-toggle" class="ui-mode-seg" role="group" aria-label="Umístění panelu">
         <button type="button" class="ui-mode-btn" data-mode="tab" title="Panel v samostatné záložce prohlížeče">V záložce</button>
-        <button type="button" class="ui-mode-btn" data-mode="local" title="Panel přímo v okně hry, dá se posouvat">V okně</button>
+        <button type="button" class="ui-mode-btn" data-mode="local" title="Panel jako záložka přímo ve hře (vlevo pod Bluffs)">Ve hře</button>
       </div>`;
     header.appendChild(wrap);
 

@@ -2,8 +2,8 @@
 // Self-contained: applies the saved theme as early as possible (before the
 // companion script runs, so there's no flash), then on DOMContentLoaded adds a
 // palette button + swatch menu to the header. Everything is persisted in
-// localStorage, which the panel tab and the in-page overlay share, so a theme
-// chosen in one shows up in the other. Only the look changes, and only for you;
+// localStorage. The in-game drawer keeps its own choice (default "Hra", which
+// blends into botc.app) apart from the separate tab's. Only the look changes, and only for you;
 // no game state is touched.
 (() => {
   'use strict';
@@ -15,6 +15,25 @@
   // richer themes (glows, glass). Game-meaning colours (good/evil/teams) stay
   // close to the default everywhere so roles stay readable.
   const THEMES = [
+    {
+      id: 'clocktower', name: 'Hra', scheme: 'dark',
+      swatch: ['#120d1c', '#ffad00', '#6a2ee0'],
+      note: 'Splyne s botc.app — průsvitné, jantar a fialová',
+      vars: {
+        '--bg': 'rgba(10,8,16,0.35)', '--sunken': 'rgba(0,0,0,0.35)', '--surface': 'rgba(24,18,36,0.62)',
+        '--surface-2': 'rgba(34,26,50,0.66)', '--surface-3': 'rgba(48,36,70,0.72)',
+        '--border': 'rgba(255,255,255,0.10)', '--line': 'rgba(255,255,255,0.07)',
+        '--text': '#f3eee6', '--text2': '#d6cfc3', '--muted': '#a49cb2', '--dead': '#6e6680',
+        '--accent': '#ffad00', '--accent-hover': '#ffc140', '--accent-text': '#ffc35a',
+        '--on-accent': '#1f1300', '--accent-soft': 'rgba(255,173,0,0.15)', '--accent2': '#9b6bff',
+        '--font-display': "'Cormorant Garamond', 'Sorts Mill Goudy', Georgia, serif",
+      },
+      extra: `
+        header { background: rgba(0,0,0,0.38); backdrop-filter: blur(6px); }
+        header h1 { letter-spacing: .04em; text-shadow: 0 1px 0 rgba(0,0,0,.6), 0 0 18px rgba(255,173,0,.25); }
+        .btn-primary { background: linear-gradient(180deg, #ffbe33, #ff9d00); box-shadow: 0 6px 18px -8px rgba(255,173,0,.6); }
+      `,
+    },
     {
       id: 'graphite', name: 'Grafit', scheme: 'dark',
       swatch: ['#0c0c0e', '#e9b44c', '#26262b'],
@@ -106,7 +125,13 @@
   ];
 
   const byId = (id) => THEMES.find((t) => t.id === id) || THEMES[0];
-  const read = () => { try { return localStorage.getItem(KEY) || DEFAULT; } catch { return DEFAULT; } };
+  // Inside the game (the drawer) the default is the theme that blends with it.
+  const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+  if (EMBED) document.documentElement.setAttribute('data-embed', '1');
+  const read = () => {
+    try { return localStorage.getItem(EMBED ? KEY + '-embed' : KEY) || (EMBED ? 'clocktower' : DEFAULT); }
+    catch { return EMBED ? 'clocktower' : DEFAULT; }
+  };
 
   function apply(id) {
     const t = byId(id);
@@ -119,7 +144,7 @@
     }
     el.textContent = `:root{color-scheme:${t.scheme};${varCss}}\n${t.extra || ''}`;
     document.documentElement.setAttribute('data-theme', t.id);
-    try { localStorage.setItem(KEY, t.id); } catch { /* applies for this session anyway */ }
+    try { localStorage.setItem(EMBED ? KEY + '-embed' : KEY, t.id); } catch { /* applies for this session anyway */ }
     document.querySelectorAll('[data-theme-swatch]').forEach((b) => {
       b.setAttribute('aria-pressed', b.dataset.themeSwatch === t.id ? 'true' : 'false');
     });

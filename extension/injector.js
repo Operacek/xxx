@@ -4,10 +4,9 @@
 // Like the bridge, it loads on every botc.app page so it's already there when
 // the app routes into /play without a page load.
 //
-// It also hosts the in-page companion overlay used in "local" UI mode: a
-// draggable, resizable panel docked over the botc.app window, so there's no
-// separate tab to switch to. Everything here is personal to this browser and
-// touches no game state.
+// In "V okně" (local) UI mode it also adds a Companion tab to the game's own
+// left tab rail that opens the companion as a docked drawer, so there's no
+// separate browser tab to switch to. Personal to this browser; no game state.
 
 const safePost = (msg) => {
   try { chrome.runtime.sendMessage(msg); } catch { /* extension reloaded, ignore */ }
@@ -35,200 +34,243 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   sendResponse({ ok: true });
 });
 
-// ── In-page companion overlay ───────────────────────────────────────────────
+// ── In-game companion tab ("V okně" mode) ───────────────────────────────────
+// A "Companion" tab sits in botc.app's own left tab rail, under Voice / Text /
+// Bluffs, using the game's own `tab` and `label` classes so it looks and
+// behaves like one of them. Clicking it slides the companion in from the left
+// edge as a docked drawer (same 0.25 s ease as the game's tabs); clicking it
+// again, or Esc, slides it away. The drawer's right edge can be dragged to
+// make it wider. Nothing here touches game state.
 (() => {
-  const GEOM_KEY = 'overlayGeom';
   const OPEN_KEY = 'overlayOpen';
+  const WIDTH_KEY = 'overlayWidth';
   const FRAME_URL = chrome.runtime.getURL('companion/index.html?embed=1');
-  let host = null;      // shadow host element
-  let root = null;      // shadow root
-  let panel = null;     // the floating panel
-  let fab = null;       // launcher button when the panel is hidden
-  let built = false;
+  const LABEL_TEXT = 'Companion';
+  let active = false;   // local mode on
+  let tab = null;       // our <aside class="tab"> in #left (or a fixed fallback)
+  let host = null;      // shadow host for the drawer
+  let drawer = null;
+  let open = false;
+  let width = 460;
+  let observer = null;
 
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const store = {
+    get: async (k, d) => { try { const v = (await chrome.storage.local.get(k))[k]; return v ?? d; } catch { return d; } },
+    set: (k, v) => { try { chrome.storage.local.set({ [k]: v }); } catch { /* ignore */ } },
+  };
+  const clampW = (w) => Math.max(340, Math.min(Math.round(window.innerWidth * 0.7), Math.round(w)));
 
-  async function getGeom() {
-    try {
-      const d = await chrome.storage.local.get(GEOM_KEY);
-      return d[GEOM_KEY] || null;
-    } catch { return null; }
+  // The game's label for an existing left tab, to copy its look when our tab
+  // can't sit in the rail itself.
+  const gameLabel = () => document.querySelector('#left > aside.tab > .label');
+
+  function makeTab() {
+    const aside = document.createElement('aside');
+    aside.className = 'tab botc-companion-tab';
+    aside.dataset.botcCompanion = '1';
+    const label = document.createElement('div');
+    label.className = 'label';
+    label.textContent = LABEL_TEXT;
+    label.title = 'BOTC Companion';
+    label.setAttribute('role', 'button');
+    label.tabIndex = 0;
+    aside.appendChild(label);
+    const toggle = (e) => { e.preventDefault(); e.stopPropagation(); setOpen(!open); };
+    label.addEventListener('click', toggle);
+    label.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
+    return aside;
   }
-  const saveGeom = (g) => { try { chrome.storage.local.set({ [GEOM_KEY]: g }); } catch { /* ignore */ } };
-  const saveOpen = (v) => { try { chrome.storage.local.set({ [OPEN_KEY]: v }); } catch { /* ignore */ } };
-  async function getOpen() {
-    try { const d = await chrome.storage.local.get(OPEN_KEY); return d[OPEN_KEY] !== false; } catch { return true; }
+
+  // Put our tab at the end of the game's left rail. botc.app re-renders that
+  // rail when it changes screens, so an observer puts the tab back if it goes.
+  function placeTab() {
+    if (!active) return;
+    const rail = document.getElementById('left');
+    if (!tab) tab = makeTab();
+    if (rail) {
+      tab.classList.remove('botc-companion-floating');
+      tab.removeAttribute('style');
+      if (tab.parentElement !== rail || rail.lastElementChild !== tab) rail.appendChild(tab);
+    } else if (tab.parentElement !== document.body) {
+      // No rail on this screen (lobby, menus): a matching tab on the left edge.
+      tab.classList.add('botc-companion-floating');
+      document.body.appendChild(tab);
+    }
+    if (tab.classList.contains('botc-companion-floating')) styleFloating();
+    tab.classList.toggle('botc-companion-open', open);
   }
 
-  function build() {
-    if (built) return;
-    built = true;
+  function styleFloating() {
+    const label = tab.querySelector('.label');
+    const ref = gameLabel();
+    const cs = ref ? getComputedStyle(ref) : null;
+    Object.assign(tab.style, { position: 'fixed', left: '0', top: '45%', zIndex: '2147483645', margin: '0' });
+    Object.assign(label.style, {
+      writingMode: 'vertical-lr', transform: 'rotate(180deg)', cursor: 'pointer', userSelect: 'none',
+      background: cs?.backgroundColor || 'rgba(0,0,0,0.5)', color: cs?.color || '#fff',
+      borderRadius: cs?.borderRadius || '0 10px 10px 0', padding: cs?.padding || '10px 5px',
+      fontFamily: cs?.fontFamily || "'Sorts Mill Goudy', Georgia, serif", fontSize: cs?.fontSize || '18px',
+      letterSpacing: cs?.letterSpacing || '1px', textTransform: 'uppercase',
+    });
+  }
+
+  function buildDrawer() {
+    if (host) return;
     host = document.createElement('div');
-    host.id = 'botc-overlay-host';
-    host.style.cssText = 'all:initial;position:fixed;z-index:2147483646;';
-    root = host.attachShadow({ mode: 'open' });
+    host.id = 'botc-companion-drawer';
+    host.style.cssText = 'all:initial;position:fixed;inset:0 auto 0 0;z-index:2147483644;pointer-events:none;';
+    const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <style>
         :host { all: initial; }
-        * { box-sizing: border-box; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-        .panel {
-          position: fixed; display: flex; flex-direction: column;
-          background: #151518; color: #ececef; border: 1px solid #2a2a30;
-          border-radius: 14px; overflow: hidden;
-          box-shadow: 0 24px 60px -18px rgba(0,0,0,0.75), 0 0 0 1px rgba(255,255,255,0.03);
-          min-width: 320px; min-height: 220px;
+        .drawer {
+          position: fixed; top: 10px; bottom: 10px; left: 44px; width: var(--w, 460px);
+          pointer-events: auto; display: flex;
+          background: rgba(10, 8, 16, 0.78);
+          -webkit-backdrop-filter: blur(12px) saturate(1.15); backdrop-filter: blur(12px) saturate(1.15);
+          border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 0 14px 14px 0;
+          box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+          overflow: hidden;
+          transform: translateX(calc(-100% - 60px)); opacity: 0;
+          transition: transform .25s ease-in-out, opacity .25s ease-in-out;
         }
-        .bar {
-          display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 12px;
-          background: #1b1b1f; border-bottom: 1px solid #26262b; cursor: grab; user-select: none; flex: 0 0 auto;
+        .drawer.open { transform: none; opacity: 1; }
+        iframe { flex: 1; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: dark; }
+        .edge {
+          position: absolute; top: 0; right: 0; bottom: 0; width: 7px; cursor: ew-resize;
+          background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06));
+          opacity: 0; transition: opacity .15s;
         }
-        .bar.drag { cursor: grabbing; }
-        .bar .title { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: #e9b44c; flex: 1; }
-        .bar .grip { color: #6b6b73; font-size: 13px; letter-spacing: 2px; }
-        .bar button {
-          all: unset; cursor: pointer; width: 24px; height: 24px; border-radius: 7px;
-          display: grid; place-items: center; color: #b6b6bd;
-        }
-        .bar button:hover { background: #2a2a30; color: #fff; }
-        iframe { flex: 1; width: 100%; border: 0; background: #0c0c0e; display: block; }
-        .collapsed iframe { display: none; }
-        .collapsed { min-height: 0; height: auto !important; resize: none; }
-        .rsz {
-          position: absolute; width: 16px; height: 16px; right: 2px; bottom: 2px; cursor: nwse-resize;
-          background: linear-gradient(135deg, transparent 50%, #4a4a52 50%, #4a4a52 60%, transparent 60%, transparent 72%, #4a4a52 72%, #4a4a52 82%, transparent 82%);
-        }
-        .fab {
-          position: fixed; right: 18px; bottom: 18px; width: 46px; height: 46px; border-radius: 50%;
-          background: #e9b44c; color: #1d1405; border: 0; cursor: pointer;
-          box-shadow: 0 10px 26px -8px rgba(0,0,0,0.7); display: grid; place-items: center;
-          font-weight: 800; font-size: 14px;
-        }
-        .fab:hover { background: #f2c466; }
-        [hidden] { display: none !important; }
+        .drawer:hover .edge, .edge.on { opacity: 1; }
+        .shield { position: fixed; inset: 0; cursor: ew-resize; pointer-events: auto; display: none; }
+        .shield.on { display: block; }
       </style>
-      <div class="panel" hidden>
-        <div class="bar">
-          <span class="grip">⋮⋮</span>
-          <span class="title">BOTC Companion</span>
-          <button class="min" title="Sbalit" aria-label="Sbalit">–</button>
-          <button class="pop" title="Otevřít v samostatné záložce" aria-label="Otevřít v záložce">⧉</button>
-          <button class="close" title="Zavřít" aria-label="Zavřít">✕</button>
-        </div>
-        <iframe title="BOTC Companion" allow="clipboard-write"></iframe>
-        <div class="rsz" title="Změnit velikost"></div>
+      <div class="drawer" role="complementary" aria-label="BOTC Companion">
+        <iframe title="BOTC Companion" allowtransparency="true" allow="clipboard-write"></iframe>
+        <div class="edge" title="Táhni pro změnu šířky"></div>
       </div>
-      <button class="fab" hidden title="Otevřít BOTC Companion">BOTC</button>`;
-    panel = root.querySelector('.panel');
-    fab = root.querySelector('.fab');
-    const iframe = root.querySelector('iframe');
-    iframe.src = FRAME_URL;
-
+      <div class="shield"></div>`;
+    drawer = root.querySelector('.drawer');
+    drawer.style.setProperty('--w', width + 'px');
+    root.querySelector('iframe').src = FRAME_URL;
     (document.body || document.documentElement).appendChild(host);
 
-    // Restore geometry
-    getGeom().then((g) => {
-      const w = clamp(g?.w ?? 400, 320, window.innerWidth - 20);
-      const h = clamp(g?.h ?? Math.round(window.innerHeight * 0.72), 220, window.innerHeight - 20);
-      const x = clamp(g?.x ?? (window.innerWidth - w - 18), 0, window.innerWidth - 60);
-      const y = clamp(g?.y ?? 18, 0, window.innerHeight - 40);
-      Object.assign(panel.style, { width: w + 'px', height: h + 'px', left: x + 'px', top: y + 'px' });
-    });
-
-    // Drag by the bar
-    const bar = root.querySelector('.bar');
-    let drag = null;
-    bar.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button')) return;
-      const r = panel.getBoundingClientRect();
-      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-      bar.classList.add('drag'); bar.setPointerCapture(e.pointerId);
-    });
-    bar.addEventListener('pointermove', (e) => {
-      if (!drag) return;
-      const w = panel.offsetWidth, h = panel.offsetHeight;
-      const x = clamp(e.clientX - drag.dx, 0, window.innerWidth - Math.min(w, 60));
-      const y = clamp(e.clientY - drag.dy, 0, window.innerHeight - 34);
-      panel.style.left = x + 'px'; panel.style.top = y + 'px';
-    });
-    const endDrag = (e) => {
-      if (!drag) return; drag = null; bar.classList.remove('drag');
-      try { bar.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-      persist();
+    // Widen or narrow from the right edge. A transparent shield keeps the
+    // pointer while it's over the iframe.
+    const edge = root.querySelector('.edge');
+    const shield = root.querySelector('.shield');
+    let startX = 0, startW = 0, dragging = false;
+    const move = (e) => {
+      if (!dragging) return;
+      width = clampW(startW + (e.clientX - startX));
+      drawer.style.setProperty('--w', width + 'px');
     };
-    bar.addEventListener('pointerup', endDrag);
-    bar.addEventListener('pointercancel', endDrag);
-
-    // Resize from the corner
-    const rsz = root.querySelector('.rsz');
-    let res = null;
-    rsz.addEventListener('pointerdown', (e) => {
-      const r = panel.getBoundingClientRect();
-      res = { x: e.clientX, y: e.clientY, w: r.width, h: r.height };
-      rsz.setPointerCapture(e.pointerId); e.preventDefault();
+    const up = () => {
+      if (!dragging) return;
+      dragging = false; edge.classList.remove('on'); shield.classList.remove('on');
+      drawer.style.transition = '';
+      store.set(WIDTH_KEY, width);
+    };
+    edge.addEventListener('pointerdown', (e) => {
+      dragging = true; startX = e.clientX; startW = drawer.offsetWidth;
+      edge.classList.add('on'); shield.classList.add('on');
+      drawer.style.transition = 'none';
+      e.preventDefault();
     });
-    rsz.addEventListener('pointermove', (e) => {
-      if (!res) return;
-      panel.style.width = clamp(res.w + (e.clientX - res.x), 320, window.innerWidth - panel.offsetLeft - 6) + 'px';
-      panel.style.height = clamp(res.h + (e.clientY - res.y), 220, window.innerHeight - panel.offsetTop - 6) + 'px';
+    shield.addEventListener('pointermove', move);
+    shield.addEventListener('pointerup', up);
+    shield.addEventListener('pointerleave', up);
+  }
+
+  // The game's own floating panels in the lower left (the Text chat, Voice)
+  // stay usable: the drawer ends just above whichever one sits under it.
+  // They can be dragged around, so this is re-checked while the drawer is open.
+  function fitBottom() {
+    if (!drawer) return;
+    const left = 44, right = left + drawer.offsetWidth;
+    let top = window.innerHeight;
+    document.querySelectorAll('[id^="tab-"].container').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') return;
+      if (r.right <= left || r.left >= right) return;          // not under the drawer
+      if (r.top < window.innerHeight * 0.4) return;            // a tall panel: leave it
+      top = Math.min(top, r.top);
     });
-    const endRes = (e) => { if (!res) return; res = null; try { rsz.releasePointerCapture(e.pointerId); } catch { /* ignore */ } persist(); };
-    rsz.addEventListener('pointerup', endRes);
-    rsz.addEventListener('pointercancel', endRes);
+    const bottom = top < window.innerHeight ? Math.round(window.innerHeight - top + 8) : 10;
+    drawer.style.bottom = bottom + 'px';
+  }
+  let fitTimer = null;
 
-    root.querySelector('.min').addEventListener('click', () => {
-      panel.classList.toggle('collapsed');
-      persist();
-    });
-    root.querySelector('.close').addEventListener('click', () => show(false));
-    root.querySelector('.pop').addEventListener('click', () => safePost({ type: 'OPEN_COMPANION_TAB' }));
-    fab.addEventListener('click', () => show(true));
-
-    // Keep the panel on screen if the window shrinks
-    window.addEventListener('resize', () => {
-      if (!panel || panel.hidden) return;
-      panel.style.left = clamp(panel.offsetLeft, 0, window.innerWidth - 60) + 'px';
-      panel.style.top = clamp(panel.offsetTop, 0, window.innerHeight - 34) + 'px';
-    });
+  function setOpen(v) {
+    open = !!v;
+    clearInterval(fitTimer); fitTimer = null;
+    if (open) { buildDrawer(); fitBottom(); fitTimer = setInterval(fitBottom, 800); }
+    if (drawer) {
+      // Let the closed position paint first so it slides in.
+      requestAnimationFrame(() => drawer.classList.toggle('open', open));
+    }
+    if (tab) tab.classList.toggle('botc-companion-open', open);
+    store.set(OPEN_KEY, open);
   }
 
-  function persist() {
-    if (!panel) return;
-    saveGeom({ x: panel.offsetLeft, y: panel.offsetTop, w: panel.offsetWidth, h: panel.offsetHeight, collapsed: panel.classList.contains('collapsed') });
+  function injectRailCss() {
+    if (document.getElementById('botc-companion-rail-css')) return;
+    const css = document.createElement('style');
+    css.id = 'botc-companion-rail-css';
+    // Our tab takes the game's own .tab/.label look; this only marks it open,
+    // the way the game's tabs light up, and keeps its label from reacting to
+    // game-only rules for other tabs.
+    css.textContent = `
+      aside.botc-companion-tab > .label { cursor: pointer; user-select: none; }
+      aside.botc-companion-tab.botc-companion-open > .label {
+        background: rgba(0, 0, 0, 0.8) !important;
+        box-shadow: inset -3px 0 0 #ffad00;
+      }`;
+    (document.head || document.documentElement).appendChild(css);
   }
 
-  function show(v) {
-    if (!built) build();
-    const run = () => { panel.hidden = !v; fab.hidden = v; saveOpen(v); };
-    if (panel) run(); else setTimeout(run, 0);
+  async function enter() {
+    if (active) return;
+    if (!document.body) { document.addEventListener('DOMContentLoaded', enter, { once: true }); return; }
+    active = true;
+    width = clampW(await store.get(WIDTH_KEY, 460));
+    injectRailCss();
+    placeTab();
+    observer = new MutationObserver(() => { if (active && (!tab || !tab.isConnected || (document.getElementById('left') && tab.parentElement !== document.getElementById('left')))) placeTab(); });
+    observer.observe(document.body, { childList: true, subtree: true });
+    if (await store.get(OPEN_KEY, false)) setOpen(true);
   }
 
-  function teardown() {
-    if (host) { host.remove(); host = null; panel = null; fab = null; built = false; }
+  function leave() {
+    active = false;
+    observer?.disconnect(); observer = null;
+    tab?.remove(); tab = null;
+    host?.remove(); host = null; drawer = null;
+    open = false; clearInterval(fitTimer); fitTimer = null;
   }
 
-  async function enterLocalMode() {
-    if (!document.body) { document.addEventListener('DOMContentLoaded', enterLocalMode, { once: true }); return; }
-    build();
-    show(await getOpen());
-  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) setOpen(false); });
+  window.addEventListener('resize', () => {
+    if (!drawer) return;
+    width = clampW(width);
+    drawer.style.setProperty('--w', width + 'px');
+    fitBottom();
+  });
 
-  // Exposed to the message handler below.
   window.__botcOverlay = {
-    toggle: () => { if (!panel || panel.hidden) show(true); else show(false); },
-    show: () => show(true),
-    hide: () => show(false),
-    setMode: (mode) => { if (mode === 'local') enterLocalMode(); else teardown(); },
+    toggle: () => { if (active) setOpen(!open); },
+    show: () => { if (active) setOpen(true); },
+    hide: () => setOpen(false),
+    setMode: (mode) => { if (mode === 'local') enter().then(() => setOpen(true)); else leave(); },
   };
 
-  // Decide the starting mode.
-  safePost; // keep reference
   (async () => {
     let mode = 'tab';
     try {
       const resp = await chrome.runtime.sendMessage({ type: 'GET_UI_MODE' });
       mode = resp?.mode === 'local' ? 'local' : 'tab';
     } catch { /* background asleep; stay in tab mode */ }
-    if (mode === 'local') enterLocalMode();
+    if (mode === 'local') enter();
   })();
 })();
 
