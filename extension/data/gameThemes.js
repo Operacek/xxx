@@ -98,5 +98,68 @@ const BOTC_GAME_THEMES = (() => {
         ${glow('rgba(110,220,230,0.45)')}
         ${reduceMotion}`,
     },
+    {
+      id: 'winter', name: 'Zimní svátky', note: 'Ledová modř a teplé zlaté světlo svíček',
+      swatch: ['#0e1b2b', '#4a7fb5', '#f0d9a0'],
+      css: `
+        #center {
+          background-image:
+            radial-gradient(62% 55% at 50% 28%, rgba(185,214,244,0.22), transparent 70%),
+            linear-gradient(172deg, #0e1b2b, #10233a 55%, #0a1422) !important;
+        }
+        ${tabs('rgba(14,27,43,0.80)', '#e8f1ff')}
+        ${panels('rgba(10,20,34,0.84)')}
+        ${glow('rgba(255,208,130,0.40)')}`,
+    },
+    {
+      id: 'forest', name: 'Hvozd', note: 'Hluboká zeleň a mechové šero',
+      swatch: ['#0c1a12', '#2f6b43', '#cfe6c2'],
+      css: `
+        ${tint('#2a4a30')}
+        ${tabs('rgba(10,24,16,0.80)', '#dcefce')}
+        ${panels('rgba(8,18,12,0.84)')}
+        ${glow('rgba(120,220,150,0.33)')}`,
+    },
+    {
+      id: 'sunset', name: 'Soumrak', note: 'Teplý západ slunce nad městečkem',
+      swatch: ['#2a0f2b', '#c25a3a', '#ffd9a0'],
+      css: `
+        #center {
+          background-image:
+            radial-gradient(72% 60% at 50% 78%, rgba(255,150,80,0.30), transparent 70%),
+            linear-gradient(185deg, #2a0f2b, #4a1a33 45%, #7a2f2a) !important;
+        }
+        ${tabs('rgba(42,15,43,0.78)', '#ffe6cf')}
+        ${panels('rgba(34,12,34,0.82)')}
+        ${glow('rgba(255,170,90,0.40)')}`,
+    },
+    {
+      id: 'candle', name: 'Svíčky', note: 'Jantarová záře uprostřed a hluboké stíny',
+      swatch: ['#160d06', '#7a4a1e', '#ffcf8a'],
+      css: `
+        #center { background-image: radial-gradient(ellipse at 50% 45%, #3a2410 0%, #1a0f06 55%, #0a0603 100%) !important; }
+        ${tabs('rgba(26,15,6,0.84)', '#ffdfb0')}
+        ${panels('rgba(20,12,5,0.86)')}
+        ${glow('rgba(255,182,92,0.50)')}`,
+    },
+    {
+      id: 'fog', name: 'Mlha', note: 'Tlumené šedé šero, klid pro oči',
+      swatch: ['#1a1c20', '#4a4f57', '#d8dce2'],
+      css: `
+        #center { background-color: #3a3f47 !important; background-blend-mode: luminosity !important; filter: saturate(0.55) brightness(1.03); }
+        ${tabs('rgba(26,28,32,0.82)', '#e6eaf0')}
+        ${panels('rgba(20,22,26,0.85)')}
+        ${glow('rgba(200,210,220,0.22)')}`,
+    },
+    {
+      id: 'contrast', name: 'Vysoký kontrast', note: 'Tmavé pozadí, ostré jméno a žetony — lepší čitelnost',
+      swatch: ['#000000', '#1c1c1c', '#ffffff'],
+      css: `
+        #center { background-image: radial-gradient(ellipse at 50% 45%, #141414 0%, #050505 100%) !important; }
+        ${tabs('rgba(0,0,0,0.9)', '#ffffff')}
+        ${panels('rgba(0,0,0,0.9)')}
+        ${glow('rgba(255,255,255,0.42)')}
+        #grimoire .name, #grimoire .nameplate { color: #fff !important; text-shadow: 0 0 3px #000, 0 0 1px #000; font-weight: 600; }`,
+    },
   ];
 })();
