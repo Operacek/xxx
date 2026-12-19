@@ -61,9 +61,32 @@
     return { expiration: t.expiration ?? 0, title: t.title ?? '', isPausedDuringVotes: !!t.isPausedDuringVotes, paused: t.paused ?? 0 };
   };
   const showSetTimer = (store, timer) => { store.commit('session/setTimer', timer); debouncedSend(); };
-  // A title everyone sees, on a timer that runs out a little after `ms`.
-  const showTitle = (store, title, ms) =>
-    showSetTimer(store, { expiration: Date.now() + ms, title, isPausedDuringVotes: false, paused: 0 });
+  // botc.app plays its timer gong for everyone the moment a timer reaches zero
+  // (and for ~5 s after). So nothing here may ever let a short timer run out.
+  // A show's title is a *paused* timer: it stays frozen on every client, even
+  // ones whose clock is off, and is cleared (not run out) when it's done.
+  // An empty timer ({}) shows nothing and never gongs.
+  const QUIET = {};
+  const nearEnd = (t) => !!t?.expiration && !t.paused && t.expiration - Date.now() < 2500;
+  // The timer to put back after a show: one that's about to run out (or just
+  // has) would gong the moment it's restored, so it goes back empty instead.
+  const titleExpirations = new Set(); // frozen show titles this page has put up
+  // A show title that's already past its time would stay frozen forever if put
+  // back, so it goes back empty too. A storyteller's own paused timer is kept.
+  const staleTitle = (t) => !!t?.paused && titleExpirations.has(t.expiration) && t.expiration <= Date.now();
+  const quietPrev = (t) => (nearEnd(t) || staleTitle(t) ? QUIET : t);
+  // A title everyone sees for about `ms`, with no gong at the end.
+  const showTitle = (store, title, ms) => {
+    const now = Date.now();
+    const timer = { expiration: now + ms, title, isPausedDuringVotes: false, paused: now };
+    titleExpirations.add(timer.expiration);
+    showSetTimer(store, timer);
+    setTimeout(() => {
+      const s = getStore();
+      const cur = s?.state.session?.timer;
+      if (cur && cur.expiration === timer.expiration && cur.title === title) showSetTimer(s, QUIET);
+    }, ms);
+  };
   // Public chat, typed as the storyteller. One message per line (botc.app
   // cuts a message at 250 characters), a moment apart so they arrive in order.
   const showSay = (lines) => {
@@ -124,7 +147,7 @@
     const store = getStore();
     if (store) {
       try { run.onEnd?.(store, run); } catch { /* put the timer back regardless */ }
-      if (run.restoreTimer) showSetTimer(store, run.prevTimer);
+      if (run.restoreTimer) showSetTimer(store, quietPrev(run.prevTimer));
     }
     postClock();
   };
@@ -1146,13 +1169,16 @@
       const t = store.state.session?.timer ?? {};
       const prev = { expiration: t.expiration ?? 0, title: t.title ?? '', isPausedDuringVotes: !!t.isPausedDuringVotes, paused: t.paused ?? 0 };
       const setTimer = (s, x) => { s.commit('session/setTimer', x); debouncedSend(); };
-      fun.restore = async (s) => setTimer(s, prev);
+      fun.restore = async (s) => setTimer(s, quietPrev(prev));
       setTimer(store, { expiration: Date.now() + 10000, title: '💣 Bomb', isPausedDuringVotes: false, paused: 0 });
+      // Swapped for the boom while the countdown still shows ~2 s, so it never
+      // reaches zero (which would gong). The boom itself is a frozen title.
       funLater((s) => {
         fun.status = 'boom';
-        setTimer(s, { expiration: Date.now() + 4000, title: '💥 Boom! …just kidding', isPausedDuringVotes: false, paused: 0 });
+        const now = Date.now();
+        setTimer(s, { expiration: now + 4000, title: '💥 Boom! …just kidding', isPausedDuringVotes: false, paused: now });
         funLater(() => funEnd(true), 4000);
-      }, 10200);
+      }, 8500);
     }
 
     postClock();
