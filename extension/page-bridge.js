@@ -1643,7 +1643,7 @@
   };
 
   // ── Show: Final day ──
-  // When a day starts with three players alive (travellers aside), three
+  // When a day starts with three players alive (travellers aside),
   // a 🔥 title and a public message; the day timer then runs on with
   // FINAL_DAY_EXTRA_MS more. Once per game, and only while switched on in the
   // panel; the panel can also start it by hand.
