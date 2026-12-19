@@ -42,7 +42,7 @@
 
   // ── Storyteller shows (shared) ──
   // Short shows the whole table sees, built only from what a storyteller can
-  // do in botc.app anyway: the timer and its title, the gong, public chat
+  // do in botc.app anyway: the timer and its title, public chat
   // messages and the whispers switch. A show registers its command in SHOWS,
   // what the panel needs to know in SHOW_STATE and the store mutations it
   // watches in SHOW_HOOKS. One timer show runs at a time; when it ends, the
@@ -56,7 +56,6 @@
   let showRun = null; // { kind, timers: Set, prevTimer, onEnd, info, restoreTimer }
 
   const showIsST = (store) => !!store?.getters?.['user/isStoryteller'];
-  const showGong = (store) => store.dispatch('session/triggerHook', { name: 'attention-gong', delay: 1000 });
   const showTimerOf = (store) => {
     const t = store.state.session?.timer ?? {};
     return { expiration: t.expiration ?? 0, title: t.title ?? '', isPausedDuringVotes: !!t.isPausedDuringVotes, paused: t.paused ?? 0 };
@@ -158,7 +157,7 @@
     const counts = new Map();
     showBegin(store, kind);
     let t = 0;
-    showLater((s) => { showGong(s); showTitle(s, intro, 5000); }, t);
+    showLater((s) => { showTitle(s, intro, 5000); }, t);
     t += 4500;
     for (const seat of seats) {
       let before = new Set();
@@ -192,14 +191,14 @@
     showRun.info = { from: from ?? null };
     postClock();
     let t = 0;
-    showLater((s) => { showGong(s); showTitle(s, intro || tr('🎲 Drawing a script…', '🎲 Losuji skript…'), 4000); }, t);
+    showLater((s) => { showTitle(s, intro || tr('🎲 Drawing a script…', '🎲 Losuji skript…'), 4000); }, t);
     t += 2500;
     const names = (Array.isArray(decoys) ? decoys : []).slice(0, 8);
     names.forEach((name, i) => {
       showLater((s) => showTitle(s, `📜 ${name}`, 3000), t);
       t += 180 + 90 * i * i / Math.max(1, names.length - 1);
     });
-    showLater((s) => { showGong(s); showTitle(s, `📜 ${script.name}`, 6000); }, t);
+    showLater((s) => { showTitle(s, `📜 ${script.name}`, 6000); }, t);
     t += 1200;
     showLater((s) => {
       window.postMessage({ ...script, source: 'botc-bridge-cmd', type: 'LOAD_CUSTOM_SCRIPT' }, location.origin);
@@ -275,7 +274,7 @@
   };
 
   // ── Show: Sunrise ──
-  // At night: "🌅 The sun is rising…" on the timer for a few seconds, a gong,
+  // At night: "🌅 The sun is rising…" on the timer for a few seconds,
   // then the day starts (the app's own phase change). Clicking again during
   // the wait calls it off and the night goes on.
   const SUNRISE_MS = 5000;
@@ -286,7 +285,6 @@
     if (!store.state.game?.isRunning || !store.getters['game/isNight']) return;
     showBegin(store, 'sunrise');
     showTitle(store, tr('🌅 The sun is rising…', '🌅 Slunce vychází…'), SUNRISE_MS + 1500);
-    showLater((s) => showGong(s), SUNRISE_MS - 1000);
     showLater((s) => { if (s.getters['game/isNight']) s.dispatch('game/togglePhase'); showEnd(); }, SUNRISE_MS);
   };
 
@@ -313,7 +311,6 @@
     showBegin(store, 'magnet', (s) => showDropEmpties(s, k));
     const run = showRun;
     run.info = { seat: target };
-    showGong(store);
     showTitle(store, `🧲 Magnet: ${showName(store, target)}`, MAGNET_HOLD_MS + 3000);
     for (let i = 0; i < k; i++) {
       if (showRun !== run) return;
@@ -446,7 +443,7 @@
   const nomKeyOf = (v) => (Array.isArray(v?.nomination) ? v.nomination.join('>') : null);
 
   // ── Show: Quiet please ──
-  // Gong, whispers off for the whole table, Shut up and listen (only the
+  // Whispers off for the whole table, Shut up and listen (only the
   // storyteller has the floor) and a 🤫 title on the timer. Clicking again
   // turns whispers back to how they were, drops the Shut up and listen this
   // show started, and puts the timer back.
@@ -462,7 +459,6 @@
       if (ownShutUp && shutUp) handleShutUp().catch(() => {});
     });
     const run = showRun;
-    showGong(store);
     if (!prevWhispersOff) store.commit('session/toggleWhispers', { value: true });
     if (!shutUp) {
       await handleShutUp().catch(() => {});
@@ -580,14 +576,13 @@
     const nominee = showName(store, sv.nominee);
     showBegin(store, 'secretReveal');
     let t = 0;
-    showLater((s) => { showGong(s); showTitle(s, tr(`🗳️ The secret vote on ${nominee}…`, `🗳️ Tajné hlasování o ${nominee}…`), 5000); }, t);
+    showLater((s) => { showTitle(s, tr(`🗳️ The secret vote on ${nominee}…`, `🗳️ Tajné hlasování o ${nominee}…`), 5000); }, t);
     t += 4000;
     for (const seat of order) {
       showLater((s) => showTitle(s, `✋ ${showName(s, seat)}`, 3500), t);
       t += 1800;
     }
     showLater((s) => {
-      showGong(s);
       showTitle(s, tr(`🗳️ ${order.length} vote(s) for ${nominee}`, `🗳️ ${nominee}: ${order.length} hlas(ů)`), 7000);
       const names = order.map(seat => showName(s, seat)).join(', ');
       showSay(order.length
@@ -1458,7 +1453,6 @@
       showTitle(store, tr(`🧳 Here comes ${showName(store, x.seat)}…`, `🧳 Přijíždí ${showName(store, x.seat)}…`), 4000 + n * ARRIVAL_STEP_MS);
       // The empty seat starts at the end and stops just after the traveller.
       const end = showWalkEmpty(Array(Math.max(0, n - x.seat - 1)).fill(-1), ARRIVAL_STEP_MS);
-      showLater((s) => showGong(s), end);
       showLater(() => showEnd(), end + 1500);
     }
   });
@@ -1518,7 +1512,6 @@
     if (showRun?.kind === 'queue') { showEnd(); return; }
     showBegin(store, 'queue', () => { queue = null; });
     queue = [];
-    showGong(store);
     showSay(tr('✋ Nomination queue: raise your hand if you want to nominate — you go in the order you raised it.',
       '✋ Fronta nominací: kdo chce nominovat, zvedne ruku — na řadu přijdete v pořadí zvednutí.'));
     queueSync(store);
@@ -1583,7 +1576,6 @@
     if (store.state.game?.isRunning) return;
     showBegin(store, 'firstCome', () => { firstCome = null; });
     firstCome = [];
-    showGong(store);
     showSay(tr('🪑 Raise your hand: you will be seated in the order you raised it.', '🪑 Zvedněte ruku: usadím vás v pořadí, v jakém ji zvednete.'));
     showRun.info = { order: [] };
     showTitle(store, tr('🪑 Raise your hand to pick your seat', '🪑 Zvedni ruku a vyber si místo'), 10 * 60 * 1000);
@@ -1613,7 +1605,6 @@
     if (!ability || !Array.isArray(options) || options.length < 2 || !options.includes(answer)) return;
     const backers = options.map(() => new Set());
     showBegin(store, 'quiz');
-    showGong(store);
     showSay(tr(`🧩 Which character is it? "${ability}"`, `🧩 Která postava to je? „${ability}“`));
     showTitle(store, tr('🧩 Which character? Read the chat', '🧩 Která postava? Čti chat'), 7000);
     let t = 6000;
@@ -1631,7 +1622,6 @@
     showLater((s) => {
       const right = options.indexOf(answer);
       const winners = [...backers[right]].filter(seat => backers.every((b, i) => i === right || !b.has(seat)));
-      showGong(s);
       showTitle(s, `✅ ${answer}`, 7000);
       showSay(winners.length
         ? tr(`✅ It's the ${answer}! Right: ${winners.map(seat => showName(s, seat)).join(', ')}`, `✅ Je to ${answer}! Uhodli: ${winners.map(seat => showName(s, seat)).join(', ')}`)
@@ -1654,7 +1644,7 @@
 
   // ── Show: Final day ──
   // When a day starts with three players alive (travellers aside), three
-  // gongs, a 🔥 title and a public message; the day timer then runs on with
+  // a 🔥 title and a public message; the day timer then runs on with
   // FINAL_DAY_EXTRA_MS more. Once per game, and only while switched on in the
   // panel; the panel can also start it by hand.
   const FINAL_DAY_EXTRA_MS = 3 * 60 * 1000;
@@ -1676,7 +1666,6 @@
       title: `🔥 ${prev.title || tr('Final day', 'Finálový den')}`,
       expiration: prev.expiration > Date.now() ? prev.expiration + FINAL_DAY_EXTRA_MS : prev.expiration,
     };
-    [0, 2600, 5200].forEach(ms => showLater((s) => showGong(s), ms));
     showLater((s) => showTitle(s, tr(`🔥 FINAL DAY — ${alive.length} alive`, `🔥 FINÁLE — ${alive.length} živí`), 9000), 0);
     showLater((s) => showSay(tr(`🔥 Final day! Still alive: ${alive.map(seat => showName(s, seat)).join(', ')}.`,
       `🔥 Finálový den! Naživu zůstávají: ${alive.map(seat => showName(s, seat)).join(', ')}.`)), 1500);
@@ -1715,7 +1704,7 @@
   };
 
   // ── Show: Travellers ──
-  // A traveller joining a running game gets a gong and a public welcome with
+  // A traveller joining a running game gets a public welcome with
   // their (public) character. An exile — a nomination of a traveller — puts
   // "🧳 Exile: …" on the timer until the nomination closes. Both only while
   // switched on in the panel, and never over another show.
@@ -1731,7 +1720,6 @@
         if (travSeen.has(x.key)) continue;
         travSeen.add(x.key);
         if (!store.state.game?.isRunning) continue;
-        showGong(store);
         showSay(tr(`🧳 A traveller arrives: ${showName(store, x.seat)} as the ${x.role}.`,
           `🧳 Přichází cestovatel: ${showName(store, x.seat)} jako ${x.role}.`));
       }
@@ -1742,7 +1730,6 @@
       if (nominee?.role?.team === 'traveller' && !showRun) {
         showBegin(store, 'exile');
         showRun.info = { seat: nom[1] };
-        showGong(store);
         const prev = showRun.prevTimer;
         showSetTimer(store, { ...prev, title: tr(`🧳 Exile: ${showName(store, nom[1])}`, `🧳 Vyhnání: ${showName(store, nom[1])}`),
           expiration: prev.expiration > Date.now() ? prev.expiration : Date.now() + 5 * 60 * 1000 });
@@ -1854,7 +1841,6 @@
       const raised = showRaised(store);
       while (speakers.length && !raised.includes(speakers[0])) speakers.shift();
       speakersTitle(store);
-      if (speakers.length) showGong(store);
       postClock();
       return;
     }
@@ -2132,7 +2118,7 @@
 
   // ── Show: Nobody hangs today ──
   // When a day turns to night with nobody marked for execution and nobody
-  // having died that day, a gong and "🌙 Nobody hangs today" on the timer
+  // having died that day, "🌙 Nobody hangs today" on the timer
   // for a few seconds. Only while switched on, never over another show.
   let noVictimAuto = true;
   let nvDay = null; // { marked, deadAtStart, phase } for the day under way
@@ -2150,7 +2136,6 @@
       const now = nvState(store);
       if (!noVictimAuto || !showIsST(store) || showRun || day.marked || now.dead > day.deadAtStart) return;
       showBegin(store, 'noVictim');
-      showGong(store);
       showTitle(store, tr('🌙 Nobody hangs today', '🌙 Dnes nikdo nevisí'), 8000);
       showLater(() => showEnd(), 6000);
       return;
@@ -2180,7 +2165,6 @@
         if (!top) { showSay(tr('🏆 MVP: no hands this time', '🏆 MVP: tentokrát žádná ruka')); return; }
         const winners = results.filter(r => r.votes === top).map(r => r.name);
         const rest = results.filter(r => r.votes > 0 && r.votes < top).slice(0, 4).map(r => `${r.name} ${r.votes}`).join(' · ');
-        showGong(s);
         showTitle(s, `🏆 ${winners.join(' & ')}`, 8000);
         showSay([
           tr(`🏆 MVP: ${winners.join(' & ')} (${top})`, `🏆 MVP: ${winners.join(' & ')} (${top})`),
@@ -2273,7 +2257,7 @@
   // `ping` is the app's last round trip in ms: -1 never measured, 0 disconnected.
   let hookedSockets = 0;
   // ── Show: Dealing countdown ──
-  // "🎴 Characters in 5… 4… 3…" on the timer, a gong, then the app's own
+  // "🎴 Characters in 5… 4… 3…" on the timer, then the app's own
   // Send the characters. Only when every taken seat has a character.
   SHOWS.deal = () => {
     const store = getStore();
@@ -2284,7 +2268,7 @@
     if (!taken.length || taken.some(p => !p.role?.id) || store.state.vote?.nomination) return;
     showBegin(store, 'deal');
     for (let i = 5; i >= 1; i--) showLater((s) => showTitle(s, tr(`🎴 Characters in ${i}…`, `🎴 Postavy za ${i}…`), 2500), (5 - i) * 1000);
-    showLater((s) => { showGong(s); showTitle(s, tr('🎴 Here they come!', '🎴 Tady jsou!'), 4000); return s.dispatch('game/distributeRoles'); }, 5000);
+    showLater((s) => { showTitle(s, tr('🎴 Here they come!', '🎴 Tady jsou!'), 4000); return s.dispatch('game/distributeRoles'); }, 5000);
     showLater(() => showEnd(), 8000);
   };
 

@@ -688,7 +688,7 @@ const spentGhostVoteOn = (nom, name) =>
 const showIsNightNow = () => Number(currentState?.phase) % 2 === 1;
 SHOW_BUTTONS.push({
   id: 'sunrise', order: 120, label: '🌅 Sunrise',
-  tip: 'At night: "🌅 The sun is rising…" on the timer for 5 seconds, a gong, then the day starts. Click again to call it off',
+  tip: 'At night: "🌅 The sun is rising…" on the timer for 5 seconds, then the day starts. Click again to call it off',
   active: (shows) => shows.running === 'sunrise',
   why: () => (!currentState?.isRunning || !showIsNightNow() ? 'Only at night' : ''),
   click: () => sendShow('sunrise'),
@@ -1755,7 +1755,7 @@ function cellColorId(player, phases) {
 // Show: Nobody hangs today (see page-bridge.js).
 SHOW_BUTTONS.push({
   id: 'noVictim', order: 210, label: '🌙 Nobody hangs today', independent: true,
-  tip: 'While on: when a day ends with nobody marked and nobody dead that day, a gong and "🌙 Nobody hangs today" on the timer',
+  tip: 'While on: when a day ends with nobody marked and nobody dead that day, "🌙 Nobody hangs today" on the timer',
   active: (shows) => !!shows.noVictim?.auto,
   click: () => sendShow('noVictim', { value: !voteClock?.shows?.noVictim?.auto }),
 });
@@ -2710,7 +2710,7 @@ function metaAlignBadgeHtml(meta) {
 // Show: Dealing countdown (see page-bridge.js).
 SHOW_BUTTONS.push({
   id: 'deal', order: 250, label: '🎴 Deal with a countdown',
-  tip: 'A 5-second countdown on the timer, a gong, then the characters are sent to everyone (botc.app\'s Send the characters). Every taken seat needs a character',
+  tip: 'A 5-second countdown on the timer, then the characters are sent to everyone (botc.app\'s Send the characters). Every taken seat needs a character',
   active: (shows) => shows.running === 'deal',
   why: (vc) => (vc.nomination ? 'Close the open nomination first' : ''),
   click: () => sendShow('deal'),
@@ -6607,7 +6607,7 @@ function alignedIconUrl(url, ge) {
 // Show: Quiet please (see page-bridge.js).
 SHOW_BUTTONS.push({
   id: 'quiet', order: 10, label: '🤫 Quiet please',
-  tip: 'Gong, whispers off for everyone, Shut up and listen and a 🤫 title on the timer. Click again to put it all back',
+  tip: 'Whispers off for everyone, Shut up and listen and a 🤫 title on the timer. Click again to put it all back',
   active: (shows) => shows.running === 'quiet',
   why: (vc) => (vc.isInProgress ? 'A vote is being counted' : ''),
   click: () => sendShow('quiet'),
@@ -7439,7 +7439,7 @@ function majorityNow() {
 // Show: Final day (see page-bridge.js).
 SHOW_BUTTONS.push({
   id: 'finale', order: 40, label: '🔥 Final day',
-  tip: 'Three gongs, a 🔥 title and a public message, and the day timer runs 3 minutes longer. Runs by itself when a day starts with three alive (if Auto is on); click to run it now',
+  tip: 'A 🔥 title and a public message, and the day timer runs 3 minutes longer. Runs by itself when a day starts with three alive (if Auto is on); click to run it now',
   controls: '<label class="tp-check show-auto"><input type="checkbox" data-show-act="auto" checked> Auto</label>',
   active: (shows) => shows.running === 'finale',
   click: () => sendShow('finale'),
@@ -8456,7 +8456,7 @@ const NIGHT_STEPS_KEY = 'botc-companion-night-steps';
 // Show: Travellers (see page-bridge.js).
 SHOW_BUTTONS.push({
   id: 'travellers', order: 50, label: '🧳 Travellers',
-  tip: 'While on: a traveller joining the game gets a gong and a public welcome, and an exile puts "🧳 Exile: …" on the timer until it closes',
+  tip: 'While on: a traveller joining the game gets a public welcome, and an exile puts "🧳 Exile: …" on the timer until it closes',
   active: (shows) => !!shows.travellers?.auto,
   independent: true,
   click: () => sendShow('travellers', { value: !voteClock?.shows?.travellers?.auto }),
