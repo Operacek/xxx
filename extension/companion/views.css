@@ -95,10 +95,11 @@ html[data-embed="1"] .pw-board { margin: -20px -14px 0; }
 .pw-stats dt { font-size: 11.5px; color: var(--muted); }
 .pw-stats dd { font: 700 26px/1.1 var(--font-display); color: var(--text); }
 .pw-stats dd small { font-size: 16px; color: var(--muted); }
-.pw-setup { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.pw-setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .pw-setup > div { padding: 8px 8px 7px; background: var(--surface); min-width: 0; }
 .pw-setup b { display: block; font: 700 24px/1 var(--font-display); }
-.pw-setup span { display: block; font-size: 10.5px; line-height: 1.25; color: var(--muted); overflow-wrap: anywhere; }
+.pw-setup span { display: block; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
+.pw-setup > div { display: flex; align-items: baseline; gap: 8px; }
 .pw-setup .team-townsfolk b { color: var(--townsfolk); }
 .pw-setup .team-outsider b { color: var(--outsider); }
 .pw-setup .team-minion b { color: var(--minion); }
@@ -249,3 +250,79 @@ body.se-on:not(.se-seats):not(.se-fun) #players-seat-actions { display: none !im
 .se-toggles .se-follow { margin-left: 0; }
 
 body[data-view="st-easy"] .se-guide { margin-top: 0; }
+
+/* ── Player view: who is evil, shrouds, notes in the circle ── */
+/* Evil (my read, or an evil character on the seat): red halo, red plate. */
+.pw-seat.pw-side-evil { background: radial-gradient(circle at 50% 34%, rgba(255,107,97,.22), transparent 62%); }
+.pw-seat.pw-side-evil .seat-token { border-color: var(--evil); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--evil), 0 0 22px rgba(255,107,97,.55); }
+.pw-seat.pw-side-evil .player-name { color: #ffb3ad; font-weight: 700; }
+.pw-seat.pw-side-evil .seat-role-label { color: var(--evil); }
+.pw-seat.pw-side-good .seat-token { border-color: var(--good); box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px rgba(95,143,234,.55); }
+.pw-seat.pw-side-evil.dead .seat-token { opacity: .8; }
+.pw-me-seat.pw-side-evil .seat-token { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--evil), 0 0 0 6px var(--accent), 0 0 22px rgba(255,107,97,.55); }
+
+/* Shroud over a dead player's token, like the game's. */
+.pw-shroud { position: absolute; left: -2px; top: -5px; width: calc(100% + 4px); height: 70%; z-index: 2; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+.pw-shroud-cloth { fill: #2b2b31; stroke: #5d5d66; stroke-width: 1.2; stroke-linejoin: round; }
+.pw-shroud-fold { fill: none; stroke: #45454d; stroke-width: 1.2; stroke-linecap: round; }
+.pw-seat.dead .seat-token { filter: grayscale(.85); opacity: .7; }
+/* Ghost vote still in hand: the game's white vote token. */
+.pw-vote { position: absolute; left: -4px; bottom: -3px; z-index: 3; width: 14px; height: 14px; border-radius: 50%; background: #f3f3f5; border: 2px solid var(--bg); box-shadow: 0 0 0 1px #8e8e98; }
+
+/* Notes in the circle. */
+.pw-note-btn {
+  position: absolute; right: -7px; bottom: -4px; z-index: 3;
+  width: 20px; height: 20px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1.5px solid var(--bg); background: var(--surface-3); color: var(--muted);
+  cursor: pointer; opacity: 0; transition: opacity .12s;
+}
+.pw-seat:hover .pw-note-btn, .pw-note-btn:focus-visible, .pw-note-btn.has-note { opacity: 1; }
+.pw-note-btn.has-note { background: var(--accent); color: var(--on-accent); }
+.pw-note-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) { .pw-note-btn { opacity: 1; } }
+.pw-note {
+  max-width: 112px; margin-top: 2px; padding: 3px 7px;
+  border: none; border-radius: 6px; background: rgba(233,180,76,.14); color: #f3dca8;
+  font: italic 500 10.5px/1.3 var(--font); text-align: center; cursor: pointer;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pw-note:hover { background: rgba(233,180,76,.24); }
+.pw-seat.pw-side-evil .pw-note { background: rgba(255,107,97,.16); color: #ffd0cb; }
+
+.pw-note-pop {
+  position: fixed; z-index: 400; width: 280px; padding: 12px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: #18181c; box-shadow: 0 18px 40px -12px rgba(0,0,0,.85);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.pw-np-head { font-size: 12.5px; color: var(--muted); }
+.pw-np-head b { color: var(--text); }
+.pw-np-text { width: 100%; resize: vertical; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--sunken); color: var(--text); font: 13px/1.4 var(--font); }
+.pw-np-text:focus { outline: none; border-color: var(--accent); }
+.pw-np-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.pw-np-quick button { height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 12px; background: none; color: var(--text2); font: 11.5px var(--font); cursor: pointer; }
+.pw-np-quick button:hover { border-color: var(--muted); color: var(--text); }
+.pw-np-acts { display: flex; justify-content: space-between; }
+.pw-np-acts button { height: 30px; padding: 0 14px; border-radius: 8px; font: 600 12.5px var(--font); cursor: pointer; }
+.pw-np-clear { border: none; background: none; color: var(--muted); }
+.pw-np-clear:hover { color: var(--minion); }
+.pw-np-save { border: none; background: var(--accent); color: var(--on-accent); }
+
+/* Evil team box, top of the right column. */
+.pw-evil-box { padding: 12px 14px; border: 1px solid rgba(255,107,97,.35); border-radius: 10px; background: linear-gradient(180deg, rgba(255,107,97,.09), rgba(255,107,97,.02)); }
+.pw-h-evil { color: #ffb3ad; border-bottom-color: rgba(255,107,97,.25); }
+.pw-col .pw-h-evil { font-size: 20px; }
+.pw-evil-count { margin-left: auto; font: 700 24px/1 var(--font-display); color: var(--evil); }
+.pw-evil-count small { font-size: 15px; color: var(--muted); }
+.pw-evil-count.over { color: #ffcf5c; }
+.pw-evil-list { list-style: none; }
+.pw-evil-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,107,97,.12); font-size: 13px; cursor: pointer; }
+.pw-evil-list li:last-child { border-bottom: none; }
+.pw-ev-seat { width: 18px; text-align: right; font-size: 11px; color: var(--muted); }
+.pw-ev-name { font-weight: 600; color: #ffd0cb; }
+.pw-ev-name.dead { text-decoration: line-through; text-decoration-color: var(--dead); opacity: .75; }
+.pw-ev-why { margin-left: auto; font-size: 11.5px; color: var(--evil); }
+
+.pw-lg-shroud { width: 12px !important; height: 9px !important; border-radius: 2px 2px 6px 6px !important; background: #2b2b31; box-shadow: inset 0 0 0 1px #5d5d66; }
+.pw-lg-vote { background: #f3f3f5; box-shadow: 0 0 0 1px #8e8e98; }

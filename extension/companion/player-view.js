@@ -112,6 +112,18 @@
     return `<span class="pw-token pw-token-${size} team-${role.team}">${role.icon ? `<img src="${esc(role.icon)}" alt="" loading="lazy" />` : `<span>${esc((role.name ?? '?')[0])}</span>`}</span>`;
   };
   const plural = (n, one, few, many) => n === 1 ? one : n >= 2 && n <= 4 ? few : many;
+  // Who this player counts as evil: their own read first, else an evil
+  // character on the seat. A "good" read overrides an evil token.
+  const sideOf = (p) => {
+    const read = readOf(p);
+    if (read) return read;
+    const team = seatRole(p)?.role?.team;
+    return team === 'minion' || team === 'demon' ? 'evil' : '';
+  };
+  const noteOf = (p) => String(metaOf(p).circleNote ?? '');
+  // The storyteller's shroud: a dark cloth over the top of a dead player's token.
+  const ICON_PENCIL = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>';
+  const SHROUD = `<svg class="pw-shroud" viewBox="0 0 60 44" aria-hidden="true"><path class="pw-shroud-cloth" d="M3 3 Q30 -1 57 3 L52 22 Q44 30 30 40 Q16 30 8 22 Z"/><path class="pw-shroud-fold" d="M18 6 L22 30 M30 5 V38 M42 6 L38 30"/></svg>`;
   // Editing seats in the game is safe only for a player: for the storyteller
   // the same change would rewrite the real grimoire for everyone.
   const canEditGame = () => !amIStoryteller();
@@ -135,12 +147,13 @@
           <div class="pw-table-hint"></div>
           <div class="pw-circle player-circle"></div>
           <div class="pw-legend">
-            <span><i class="pw-lg pw-life-alive"></i>živý</span><span><i class="pw-lg pw-life-ghost"></i>mrtvý s hlasem</span><span><i class="pw-lg pw-life-spent"></i>bez hlasu</span>
-            <span><i class="pw-lg pw-lg-good"></i>myslím dobrý</span><span><i class="pw-lg pw-lg-evil"></i>myslím zlý</span>
+            <span><i class="pw-lg pw-lg-evil"></i>zlý (tvůj odhad nebo zlá role)</span><span><i class="pw-lg pw-lg-good"></i>dobrý</span>
+            <span><i class="pw-lg pw-lg-shroud"></i>mrtvý</span><span><i class="pw-lg pw-lg-vote"></i>má duchovní hlas</span>
           </div>
         </section>
         <aside class="pw-col pw-col-day" aria-label="Den">
           <div id="pv-vote-slot"></div>
+          <div class="pw-evil-box"></div>
           <div class="pw-day-box"></div>
           <div class="pw-warn-box"></div>
         </aside>
@@ -182,6 +195,7 @@
     setHtml(root.querySelector('.pw-setup-box'), setup ? setupHtml(seated, setup) : '');
     setHtml(root.querySelector('.pw-table-hint'), tableHintHtml());
     renderCircle(facts);
+    setHtml(root.querySelector('.pw-evil-box'), s ? evilHtml() : '');
     setHtml(root.querySelector('.pw-day-box'), s ? (isNight() ? tonightHtml() : todayHtml(facts)) : '');
     setHtml(root.querySelector('.pw-warn-box'), s ? warningsHtml() : '');
     renderScript();
@@ -239,7 +253,7 @@
   function tableHintHtml() {
     if (!st()) return '';
     if (!canEditGame()) return '<p class="pw-hint">Jsi vypravěč: v tomhle pohledu se role na stole nemění, aby ses nedotkl skutečného grimoáru.</p>';
-    return '<p class="pw-hint">Klikni na žeton a vyber roli — hned se ti ukáže i ve hře (vidíš ji jen ty). Kolečkem vpravo nahoře si značíš, komu věříš.</p>';
+    return '<p class="pw-hint">Žeton: vyber roli (hned se ti ukáže i ve hře, vidíš ji jen ty). Kolečko vpravo nahoře: komu věříš. Tužka vpravo dole: poznámka do kroužku.</p>';
   }
 
   // ── The circle ───────────────────────────────────────────────────────────
@@ -264,13 +278,16 @@
       const isMe = p === mine;
       const pos = seatPos(idx, n, SEAT_R);
       const team = role?.team ?? '';
-      const tokenTeam = read === 'evil' ? 'demon' : read === 'good' ? 'townsfolk' : team;
+      const side = sideOf(p);
+      const tokenTeam = side === 'evil' ? 'demon' : side === 'good' ? 'townsfolk' : team;
+      const note = noteOf(p);
       const fill = role?.icon ? ` style="background-image:url('${esc(role.icon)}')"` : '';
       const flags = [facts.nominators.has(name) ? 'nominoval' : '', facts.nominated.has(name) ? 'nominován' : ''].filter(Boolean);
       const sl = statusLine(p);
+      void sl;
       const locked = isMe || !editable;
       const tokenTitle = isMe ? 'Tvoje role od vypravěče' : !editable ? (role?.name ?? '') : role ? `${role.name} — klikni pro změnu` : 'Vybrat roli';
-      const cls = ['player-seat', 'pw-seat', p.isDead ? 'dead' : '', isMe ? 'pw-me-seat' : '',
+      const cls = ['player-seat', 'pw-seat', p.isDead ? 'dead' : '', isMe ? 'pw-me-seat' : '', side ? `pw-side-${side}` : '',
         nom && !nom.counted && p.seat === nom.nomineeSeat ? 'pw-nominee' : ''].filter(Boolean).join(' ');
       return `<div class="${cls}" data-seat="${p.seat}" style="left:${pos.x.toFixed(2)}%;top:${pos.y.toFixed(2)}%">
         <div class="seat-token-wrap">
@@ -278,12 +295,15 @@
           <button type="button" class="seat-token pw-seat-token ${role ? tokenTeam : 'token-empty'}${info && !info.fromGame ? ' pw-noted' : ''}${locked ? ' pw-locked' : ''}" data-act="role" data-seat="${p.seat}"${fill}
             title="${esc(tokenTitle)}"${locked ? ' aria-disabled="true"' : ''}>${role?.icon ? '' : esc(role ? (role.name ?? '?').slice(0, 1) : (locked ? '?' : '+'))}</button>
           ${isMe ? '' : `<button type="button" class="pw-read-badge read-${read || 'none'}" data-act="read" data-name="${esc(name)}" title="Tvůj odhad: ${read === 'good' ? 'dobrý' : read === 'evil' ? 'zlý' : 'nevím'} — klikni pro změnu" aria-label="Tvůj odhad">${read === 'good' ? '✓' : read === 'evil' ? '✕' : '?'}</button>`}
-          <span class="pw-life pw-life-${sl.cls}" title="${sl.text}"></span>
+          ${p.isDead ? SHROUD : ''}
+          ${p.isDead && !isVoteless(p) ? '<span class="pw-vote" title="Má ještě duchovní hlas"></span>' : ''}
+          <button type="button" class="pw-note-btn${note ? ' has-note' : ''}" data-act="note" data-name="${esc(name)}" title="${note ? 'Upravit poznámku' : 'Přidat poznámku'}" aria-label="Poznámka">${ICON_PENCIL}</button>
           ${hands.has(p.seat) ? `<span class="seat-hand-badge" title="Ruka nahoře">${ICON_SVG.hand}</span>` : ''}
         </div>
         <div class="seat-name-row"><span class="player-name role-name ${tokenTeam}" data-player="${esc(name)}">${esc(dn(p.name ?? name))}</span>${isMe ? '<small class="pw-you">ty</small>' : ''}</div>
         ${role ? `<div class="seat-role-label ${tokenTeam}">${esc(role.name)}${info.fromGame ? '' : ' <small>(pozn.)</small>'}</div>` : ''}
         ${flags.length ? `<div class="pw-seat-flags">${flags.join(' · ')}</div>` : ''}
+        ${note ? `<button type="button" class="pw-note" data-act="note" data-name="${esc(name)}" title="${esc(note)}">${esc(note)}</button>` : ''}
       </div>`;
     }).join('');
     setHtml(circle, centerHtml(nom, hands, mine) + seats);
@@ -311,6 +331,31 @@
   }
 
   // ── Right column ─────────────────────────────────────────────────────────
+  // Everyone this player counts as evil, against how many evil players the
+  // setup has. Good ones and the unknown are counted beneath.
+  function evilHtml() {
+    const ps = players().filter(p => p !== me() || sideOf(p) === 'evil'); // me only if I'm evil myself
+    const evil = ps.filter(p => sideOf(p) === 'evil');
+    const good = ps.filter(p => sideOf(p) === 'good');
+    const unknown = ps.length - evil.length - good.length;
+    const setup = SETUP[Math.min(15, seatedCount())];
+    const expected = setup ? setup[2] + setup[3] : null;
+    const why = (p) => readOf(p) === 'evil' ? 'tvůj odhad' : 'zlá role';
+    const rows = evil.map(p => {
+      const role = seatRole(p)?.role;
+      return `<li data-player="${esc(notesNameOf(p))}">
+        <span class="pw-ev-seat">${p.seat + 1}</span>
+        ${role ? token(role, 'xs') : '<span class="pw-token pw-token-xs pw-token-empty">?</span>'}
+        <span class="pw-ev-name${p.isDead ? ' dead' : ''}">${esc(dn(notesNameOf(p)))}</span>
+        <span class="pw-ev-why">${role ? esc(role.name) : why(p)}</span></li>`;
+    }).join('');
+    return `
+      <h3 class="pw-h pw-h-evil">Tým zla podle tebe
+        <span class="pw-evil-count${expected !== null && evil.length > expected ? ' over' : ''}" title="Kolik zlých hráčů má hra podle rozložení (bez vlivu rolí jako Baron)">${evil.length}${expected !== null ? `<small>/${expected}</small>` : ''}</span></h3>
+      ${rows ? `<ul class="pw-evil-list">${rows}</ul>` : '<p class="pw-muted pw-pad">Zatím nikoho nepodezíráš. Klikni na kolečko u žetonu a dej mu ✕.</p>'}
+      <p class="pw-fine">Dobří: ${good.length} · bez odhadu: ${unknown}${expected !== null && evil.length > expected ? ' · podezíráš víc lidí, než kolik je zlých' : ''}</p>`;
+  }
+
   function todayHtml(facts) {
     if (!st().phase) return '';
     const need = neededNow();
@@ -414,6 +459,59 @@
   }
   const READ_CYCLE = { '': 'good', good: 'evil', evil: '' };
 
+  // A short note that shows under the player in the circle. Kept in the
+  // player's notes meta (circleNote), next to the role and alignment.
+  const QUICK_NOTES = ['Podezřelý', 'Věřím mu', 'Lže', 'Mění claim', 'Hlasuje divně', 'Chrání někoho', 'Info sedí', 'Možný blaf'];
+  let notePop = null;
+  function openNote(name, anchor) {
+    closeNote();
+    const p = players().find(x => notesNameOf(x) === name);
+    notePop = document.createElement('div');
+    notePop.className = 'pw-note-pop';
+    notePop.setAttribute('role', 'dialog');
+    notePop.setAttribute('aria-label', `Poznámka: ${name}`);
+    notePop.innerHTML = `
+      <div class="pw-np-head">Poznámka k hráči <b>${esc(dn(name))}</b></div>
+      <textarea class="pw-np-text" rows="3" maxlength="120" placeholder="Co si o něm myslíš… (Enter uloží)">${esc(p ? noteOf(p) : '')}</textarea>
+      <div class="pw-np-quick">${QUICK_NOTES.map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+      <div class="pw-np-acts">
+        <button type="button" class="pw-np-clear">Smazat</button>
+        <button type="button" class="pw-np-save">Uložit</button>
+      </div>`;
+    document.body.appendChild(notePop);
+    const r = anchor.getBoundingClientRect();
+    const w = 280;
+    notePop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+    const below = r.bottom + 8;
+    notePop.style.top = `${below + 220 > window.innerHeight ? Math.max(8, r.top - 228) : below}px`;
+    const ta = notePop.querySelector('textarea');
+    ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    const save = (text) => { setNote(name, text); closeNote(); anchor.isConnected && anchor.focus?.(); };
+    notePop.addEventListener('click', (e) => {
+      const q = e.target.closest('[data-q]');
+      if (q) { ta.value = ta.value.trim() ? `${ta.value.trim()}, ${q.dataset.q.toLowerCase()}` : q.dataset.q; ta.focus(); return; }
+      if (e.target.closest('.pw-np-save')) save(ta.value);
+      if (e.target.closest('.pw-np-clear')) save('');
+    });
+    ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(ta.value); }
+      if (e.key === 'Escape') { e.preventDefault(); closeNote(); }
+    });
+    setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
+  }
+  function outside(e) { if (notePop && !notePop.contains(e.target)) closeNote(); }
+  function closeNote() {
+    document.removeEventListener('pointerdown', outside, true);
+    notePop?.remove(); notePop = null;
+  }
+  function setNote(name, text) {
+    const value = String(text ?? '').trim().slice(0, 120);
+    playerMeta[name] = { ...(playerMeta[name] ?? {}), circleNote: value };
+    if (!value) delete playerMeta[name].circleNote;
+    savePlayerMeta(name);
+    render();
+  }
+
   // Put a character on a seat in botc.app (or clear it). For a player this
   // only changes their own screen; the next state update confirms it.
   function setGameRole(seat, roleId) {
@@ -426,6 +524,7 @@
   root.addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]');
     if (act?.dataset.act === 'jinx') { document.getElementById('interactions-btn')?.click(); return; }
+    if (act?.dataset.act === 'note') { openNote(act.dataset.name, act); return; }
     if (act?.dataset.act === 'read') {
       const name = act.dataset.name;
       const p = players().find(x => notesNameOf(x) === name);
@@ -451,6 +550,7 @@
     const on = VT.view() === 'player';
     document.body.classList.toggle('pv-on', on);
     const vp = document.getElementById('vote-plan');
+    if (!on) closeNote();
     if (on) {
       render();
       if (vp && !root.contains(vp)) root.querySelector('#pv-vote-slot')?.appendChild(vp);
