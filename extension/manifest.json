@@ -36,6 +36,13 @@
     }
   ],
 
+  "web_accessible_resources": [
+    {
+      "resources": ["companion/*", "data/*", "icons/*"],
+      "matches": ["https://botc.app/*"]
+    }
+  ],
+
   "action": {
     "default_title": "Open BOTC Companion",
     "default_icon": {

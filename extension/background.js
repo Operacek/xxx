@@ -41,6 +41,26 @@ async function isActiveBridgeTab(tabId) {
 
 const isPlayUrl = (url) => typeof url === 'string' && url.startsWith('https://botc.app/play');
 
+// ── UI mode: 'tab' (companion opens in its own browser tab) or 'local' (it
+//    overlays directly on the botc.app window, so there's nothing to switch to).
+//    The toolbar icon and the panel's own toggle both drive this; stored so it
+//    survives a restart.
+let uiMode = 'tab';
+const uiModeRestored = chrome.storage.local.get('uiMode')
+  .then(d => { uiMode = d.uiMode === 'local' ? 'local' : 'tab'; })
+  .catch(() => {});
+async function getUiMode() { await uiModeRestored; return uiMode; }
+async function setUiMode(mode) {
+  uiMode = mode === 'local' ? 'local' : 'tab';
+  await chrome.storage.local.set({ uiMode }).catch(() => {});
+  const tabs = await chrome.tabs.query({ url: 'https://botc.app/*' });
+  for (const t of tabs) chrome.tabs.sendMessage(t.id, { type: 'UI_MODE_CHANGED', mode: uiMode }).catch(() => {});
+}
+async function anyBotcTab() {
+  const tabs = await chrome.tabs.query({ url: 'https://botc.app/*' });
+  return tabs.length ? (await pickBridgeTab(tabs)) : null;
+}
+
 async function resolveCompanionTabId() {
   if (companionTabId !== null) {
     try { await chrome.tabs.get(companionTabId); return companionTabId; } catch { companionTabId = null; }
@@ -52,8 +72,11 @@ async function resolveCompanionTabId() {
 }
 
 async function sendToCompanion(msg) {
-  const tabId = await resolveCompanionTabId();
-  if (tabId !== null) chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+  // Broadcast to every extension context that listens (the companion tab and
+  // the in-page overlay iframe both do), so updates reach whichever is open.
+  // Content scripts don't receive runtime messages, so the botc.app bridge is
+  // untouched. Rejects when nothing is listening — ignored.
+  chrome.runtime.sendMessage(msg).catch(() => {});
 }
 
 const store = {
@@ -645,10 +668,8 @@ function dropMistakenDeaths(timeline) {
 }
 
 async function pushStateToCompanion() {
-  const tabId = await resolveCompanionTabId();
-  if (tabId === null) return;
   const { latestState, timeline, wsEvents, nominations, pendingNomination, chatSessions, nameMap, cellTokens, materializedStatus, playerMeta, textMessages } = await store.get();
-  chrome.tabs.sendMessage(tabId, {
+  chrome.runtime.sendMessage({
     type: 'FULL_REFRESH',
     state: latestState,
     timeline,
@@ -796,6 +817,18 @@ async function handleWsPayload(payload) {
 }
 
 chrome.action.onClicked.addListener(async () => {
+  // In local mode the panel lives inside the botc.app window; the icon just
+  // shows or hides that overlay. With no botc.app tab open there's nothing to
+  // overlay, so fall through to opening the tab panel.
+  if (await getUiMode() === 'local') {
+    const tab = await anyBotcTab();
+    if (tab) {
+      await chrome.tabs.update(tab.id, { active: true });
+      if (tab.windowId !== undefined) chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      chrome.tabs.sendMessage(tab.id, { type: 'OVERLAY_TOGGLE' }).catch(() => {});
+      return;
+    }
+  }
   // resolveCompanionTabId also finds the tab by URL, so a service worker restart
   // (which wipes companionTabId) doesn't open a second companion.
   const tabId = await resolveCompanionTabId();
@@ -923,6 +956,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'OPEN_COMPANION_TAB') {
+    (async () => {
+      const tabId = await resolveCompanionTabId();
+      if (tabId !== null) {
+        const tab = await chrome.tabs.update(tabId, { active: true });
+        if (tab?.windowId !== undefined) chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+        await pushStateToCompanion();
+      } else {
+        const companion = await chrome.tabs.create({ url: chrome.runtime.getURL('companion/index.html') });
+        companionTabId = companion.id;
+      }
+    })();
+    return false;
+  }
+  if (message.type === 'GET_UI_MODE') {
+    getUiMode().then((mode) => sendResponse({ mode }));
+    return true;
+  }
+  if (message.type === 'SET_UI_MODE') {
+    setUiMode(message.mode).then(() => sendResponse({ ok: true, mode: uiMode }));
+    return true;
+  }
   if (message.type === 'GET_STATE') {
     (async () => {
       const { latestState, timeline, wsEvents, nominations, pendingNomination, chatSessions, nameMap, cellTokens, materializedStatus, playerMeta, textMessages } = await store.get();
