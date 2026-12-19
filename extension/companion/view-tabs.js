@@ -96,8 +96,9 @@ const VT = (() => {
 
   // When neither tabbed view is on, undo everything.
   const apply = () => {
-    if (view() === 'st-classic') { clearAll(); localizeTitles(false); }
-    else localizeTitles(true);
+    // Only the player view hides whole sections; both storyteller looks show them all.
+    if (view() !== 'player') clearAll();
+    localizeTitles(view() !== 'st-classic');
   };
   document.addEventListener('companion:view', apply);
   apply(); // companion.js set the first view before this file loaded

@@ -13,9 +13,8 @@
 }
 
 /* Only the active view's own furniture shows. */
-#pv-nav, #pv-root, #pv-live, #se-nav, #se-guide { display: none; }
-body[data-view="player"] #pv-nav,
-body[data-view="st-easy"] #se-nav { display: flex; }
+#pv-nav, #pv-root, #pv-live, #se-guide { display: none; }
+body[data-view="player"] #pv-nav { display: flex; }
 body[data-view="player"] #pv-root,
 body[data-view="st-easy"] #se-guide { display: block; }
 body[data-view="player"] #pv-live:not([hidden]) { display: flex; }
@@ -66,9 +65,9 @@ body:not([data-view="st-classic"]) .vt-off { display: none !important; }
 .vtab-badge-night { background: rgba(160,150,255,.18); color: var(--night); }
 
 /* Tabbed views: the logs stack instead of sitting in four narrow columns. */
-body:not([data-view="st-classic"]) .main-grid { display: flex; flex-direction: column; gap: 28px; margin: 0; overflow: visible; }
-body:not([data-view="st-classic"]) .main-grid > section { padding: 0; margin: 0; border-left: none; }
-body:not([data-view="st-classic"]) :is(#timeline-section, #nominations-section, #chats-section, #messages-section) { max-height: none; }
+body[data-view="player"] .main-grid { display: flex; flex-direction: column; gap: 28px; margin: 0; overflow: visible; }
+body[data-view="player"] .main-grid > section { padding: 0; margin: 0; border-left: none; }
+body[data-view="player"] :is(#timeline-section, #nominations-section, #chats-section, #messages-section) { max-height: none; }
 
 /* ══ Player view ═════════════════════════════════════════════════════════ */
 body[data-view="player"] main { max-width: 980px; margin: 0 auto; }
@@ -371,49 +370,18 @@ html[data-embed="1"] .pw-stats { justify-content: flex-start; }
 .se-btn:hover { background: var(--surface-3); }
 .se-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .se-btn.primary:hover { background: var(--accent-hover); }
-.se-follow { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.se-follow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
 
-/* One tab at a time inside the storyteller tools. */
-body[data-view="st-easy"] #st-tools-body { grid-template-columns: minmax(0, 1fr); border-bottom: none; }
-body[data-view="st-easy"] #st-tab-signal, body[data-view="st-easy"] #st-tab-timer { border: none; }
-body[data-view="st-easy"] .st-tab-panel { max-width: 720px; width: 100%; margin: 0 auto; }
-
-/* Stůl: the grimoire and the nomination, with the phase controls beside it. */
-body[data-se-tab="stul"] #st-tools-body { grid-template-columns: minmax(0, 1fr) minmax(260px, 300px); }
-@media (max-width: 900px) {
-  body[data-se-tab="stul"] #st-tools-body { grid-template-columns: minmax(0, 1fr); }
-  body[data-se-tab="stul"] #st-tab-timer { border-left: none !important; border-top: 1px solid var(--line); }
-}
-body[data-se-tab="stul"] #st-tab-signal,
-body[data-se-tab="stul"] :is(#vote-drive, #players-seat-actions, #fun-tricks),
-body[data-se-tab="stul"] #st-tab-timer > :not(.st-tab-panel-head, #next-phase-btn, .st-btn-pair, #timer-status, .st-spacer, #endgame-actions) { display: none !important; }
-body[data-se-tab="stul"] #night-view-switch { display: none !important; }
-body[data-se-tab="stul"] #st-tab-timer { border-left: 1px solid var(--line); }
-
-/* Noc: the night order, full width. */
-body[data-se-tab="noc"] :is(#st-tab-signal, #players-section),
-body[data-se-tab="noc"] #st-tab-timer > :not(.st-tab-panel-head, #next-phase-btn, #night-order-section) { display: none !important; }
-
-/* Signály. */
-body[data-se-tab="signal"] :is(#players-section, #st-tab-timer) { display: none !important; }
-
-/* Časovač + konec hry. */
-body[data-se-tab="casovac"] :is(#st-tab-signal, #players-section),
-body[data-se-tab="casovac"] #st-tab-timer > :is(#next-phase-btn, .st-btn-pair, #st-shows, .st-tab-divider, #night-order-section) { display: none !important; }
-
-/* Sezení: the circle plus the seating tools, no voting or show buttons. */
-body[data-se-tab="sezeni"] :is(#st-tab-signal, #st-tab-timer),
-body[data-se-tab="sezeni"] :is(#players-top-actions, #vote-target, #vote-drive, #fun-tricks, #nom-setup, #vd-core, #day-alerts),
-body[data-se-tab="sezeni"] :is(#players-carousel-btn, #players-mark-tease-btn),
-body[data-se-tab="sezeni"] #players-seat-actions .seat-actions-group:nth-child(3) { display: none !important; }
-
-/* Zábava: everything just for fun, in one place. */
-body[data-se-tab="zabava"] #st-tab-signal,
-body[data-se-tab="zabava"] :is(#players-top-actions, #vote-target, #nom-setup, #vd-core, #day-alerts),
-body[data-se-tab="zabava"] :is(#players-swap-btn, #players-shuffle-btn, #players-rotate-ccw-btn, #players-rotate-cw-btn),
-body[data-se-tab="zabava"] #players-seat-actions .seat-actions-group:nth-child(2),
-body[data-se-tab="zabava"] #st-tab-timer > :not(#st-shows) { display: none !important; }
-body[data-se-tab="zabava"] #st-shows[open] > summary { margin-bottom: 10px; }
+/* One page like the classic view, minus the rarely used tools. They come back
+   with the guide's two switches: "Úprava sezení" (body.se-seats) and
+   "Zábava" (body.se-fun). Elements the app itself hides stay hidden. */
+body.se-on:not(.se-seats) :is(#players-swap-btn, #players-shuffle-btn, #players-rotate-ccw-btn, #players-rotate-cw-btn),
+body.se-on:not(.se-seats) #players-seat-actions .seat-actions-group:nth-child(2),
+body.se-on:not(.se-fun) :is(#vote-drive, #fun-tricks, #st-shows, #players-carousel-btn, #players-mark-tease-btn),
+body.se-on:not(.se-fun) #players-seat-actions .seat-actions-group:nth-child(3),
+body.se-on:not(.se-seats):not(.se-fun) #players-seat-actions { display: none !important; }
+.se-toggles { display: inline-flex; gap: 16px; margin-left: auto; }
+.se-toggles .se-follow { margin-left: 0; }
 
 /* Player view rhythm: the page gap is tighter than the storyteller's. */
 body[data-view="player"] main { gap: 16px; }
